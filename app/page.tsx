@@ -2,6 +2,7 @@ import { Header, Footer } from "@/components/Chrome";
 import { HeroDemo } from "@/components/HeroDemo";
 import { GmailDemo } from "@/components/GmailDemo";
 import { DupesDemo } from "@/components/DupesDemo";
+import { BalanceDemo } from "@/components/BalanceDemo";
 import { SortShareDemo } from "@/components/SortShareDemo";
 import { CopyUrl } from "@/components/CopyUrl";
 import { ClaudeMark, OpenAIMark, TelegramMark, WorksWith } from "@/components/BrandMarks";
@@ -98,6 +99,11 @@ const FEATURES = [
     icon: "M8 8h11v11H8zM5 16V5h11M11.5 13.5l2 2 3.5-4",
   },
   {
+    title: "Auto-balancing",
+    body: "Set a limit for your main account and opt in. When new files push it over, Offload hands them to your other accounts, the one with the most room first.",
+    icon: "M12 4v16M8 20h8M5 8h14M5 8l-2.5 6a2.5 2.5 0 0 0 5 0L5 8ZM19 8l-2.5 6a2.5 2.5 0 0 0 5 0L19 8Z",
+  },
+  {
     title: "One inbox to accept",
     body: "The receiving account sees everything waiting for it and takes it all with a single click.",
     icon: "M4 13h4l2 3h4l2-3h4M5.5 5h13L21 13v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5l2.5-8Z",
@@ -164,16 +170,16 @@ export default function Home() {
           <section className="hero" aria-labelledby="hero-title">
             <HeroBackdrop />
             <div className="hero-copy">
-              <a className="news" href="#duplicates">
+              <a className="news" href="#auto-balance">
                 <span className="news-tag">New</span>
-                Find duplicate files across all your Google accounts
+                Auto-balancing: your main account never fills up
                 <span aria-hidden="true">&rarr;</span>
               </a>
               <p className="kicker">Free AI-powered Google storage manager</p>
               <h1 id="hero-title">Move Google Drive files to your <mark>other account</mark></h1>
               <p className="lede">
                 Google storage full? Offload is a free, <span className="nowrap">AI-powered</span> storage manager for all your Google accounts. It bulk moves
-                your folders, large files and photos to another account you own, finds files you&rsquo;ve stored twice, and clears out Gmail in bulk, in the app or by
+                your folders, large files and photos to another account you own, finds files you&rsquo;ve stored twice, keeps your main account under a limit you set, and clears out Gmail in bulk, in the app or by
                 asking ChatGPT or Claude. The space frees up as soon as the other account accepts. From the chat, it can also sort
                 your photos by person and share each folder with the right friend.
               </p>
@@ -323,6 +329,39 @@ export default function Home() {
                 <a className="clink" href="/blog/find-duplicate-files-google-drive">How it works</a>
                 <a className="clink" href="/blog/find-duplicate-files-chatgpt-claude">Ask ChatGPT or Claude instead</a>
               </p>
+            </div>
+          </section>
+
+          <section id="auto-balance" className="block gmail-block balance-block" aria-labelledby="balance-title">
+            <div>
+              <p className="kicker">New: set it once, opt in</p>
+              <h2 id="balance-title">Your main account never fills up</h2>
+              <p className="lede">
+                New files always land in the same account, so that&rsquo;s the one that fills. Tell Offload what to keep it under, and when
+                new files push it over, it hands them to your other accounts, the one with the most room first. You still open
+                and edit them in the same folders; only the account they count against changes.
+              </p>
+              <ul className="trust">
+                <li>
+                  <h3>Your rules</h3>
+                  <p>Pick the limit, how full the other accounts may get, and what may move: new files only, or photos and videos only.</p>
+                </li>
+                <li>
+                  <h3>Asks first, if you like</h3>
+                  <p>Offload shows what it would move and waits for your yes, or moves on its own and tells you what it did.</p>
+                </li>
+                <li>
+                  <h3>Checked every day</h3>
+                  <p>Whenever you open Offload, plus a daily check from the Telegram bot or your AI app. Nothing is copied or deleted.</p>
+                </li>
+              </ul>
+              <p className="clink-row">
+                <a className="clink" href="/blog/auto-balance-google-storage-across-accounts">How it works</a>
+                <a className="clink" href="/blog/auto-balance-google-storage-chatgpt-claude">Set it up from ChatGPT or Claude</a>
+              </p>
+            </div>
+            <div data-reveal className="demo-lift">
+              <BalanceDemo />
             </div>
           </section>
 
@@ -539,7 +578,10 @@ export default function Home() {
                 </li>
                 <li className="tg-point" data-reveal style={{ "--d": 2 } as React.CSSProperties}>
                   <h3>Nothing deleted</h3>
-                  <p>Files change owner, so the space is freed. Send <code>/unlink</code> any time to disconnect your accounts.</p>
+                  <p>
+                    Files change owner, so the space is freed. <code>/autobalance on 80</code> checks every day and moves new files
+                    when your main account passes 80%. Send <code>/unlink</code> any time to disconnect.
+                  </p>
                 </li>
               </ul>
               <div className="cta tg-cta" data-reveal style={{ "--d": 3 } as React.CSSProperties}>

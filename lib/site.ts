@@ -2,7 +2,7 @@ export const SITE_NAME = "Offload";
 export const SITE_TITLE = "Offload: Free AI-Powered Google Drive Storage Manager & Bulk Transfer";
 export const SITE_SHORT_TITLE = "Move Google Drive files to your other account";
 export const SITE_DESCRIPTION =
-  "Free AI-powered Google storage manager. Bulk move Drive folders, large files and photos to your other Google account, find duplicate files across accounts, clean up Gmail in bulk, and free up storage in minutes, in the app or by asking ChatGPT or Claude. Nothing to install, files never leave Google.";
+  "Free AI-powered Google storage manager. Bulk move Drive folders, large files and photos to your other Google account, find duplicate files across accounts, auto-balance storage between them, clean up Gmail in bulk, and free up storage in minutes, in the app or by asking ChatGPT or Claude. Nothing to install, files never leave Google.";
 
 /**
  * Public address of the site: the connector address people paste into Claude or ChatGPT, canonical links, the
@@ -83,6 +83,14 @@ export const FAQS: { q: string; a: string }[] = [
   {
     q: "Can it find duplicates in Google Photos?",
     a: "Not yet. Google only lets apps see the photos you pick, without any fingerprint of their content, and no app can delete from Google Photos. Google Photos already skips most exact copies when you back up, so the duplicates there are usually compressed or edited versions, which you delete in Google Photos. Photos and videos stored in Google Drive are covered by the Duplicates tab.",
+  },
+  {
+    q: "Can Offload keep my main account from filling up?",
+    a: "Yes, if you turn on auto-balancing in Settings. You choose a limit (say 80%) and how full your other accounts may get. When your main account passes the limit, Offload hands files to the account with the most room until it's back under, starting with the biggest files added since you turned it on (or the ones you haven't touched longest, if you prefer). The files stay in the same folders in your main account and you can still edit them; they just count against the other account's storage.",
+  },
+  {
+    q: "Does auto-balancing move files without asking?",
+    a: "Only if you choose Move automatically. By default it's set to Ask me first: Offload shows which files it would move and where, and waits for your yes. It checks whenever you open Offload, and once a day if you use the Telegram bot or set up the daily check in your AI app. It's off until you turn it on, and nothing is copied or deleted.",
   },
   {
     q: "Can it clean up Gmail too?",
