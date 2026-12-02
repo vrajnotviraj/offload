@@ -3,7 +3,8 @@ import { HeroDemo } from "@/components/HeroDemo";
 import { GmailDemo } from "@/components/GmailDemo";
 import { SortShareDemo } from "@/components/SortShareDemo";
 import { CopyUrl } from "@/components/CopyUrl";
-import { ClaudeMark, OpenAIMark, WorksWith } from "@/components/BrandMarks";
+import { ClaudeMark, OpenAIMark, TelegramMark, WorksWith } from "@/components/BrandMarks";
+import { TelegramDemo } from "@/components/TelegramDemo";
 import { HeroBackdrop, HeroFloaters, StepArt, PrivacyArt, BandArt } from "@/components/Illustrations";
 import { Ribbon } from "@/components/Ribbon";
 import { ScrollFx } from "@/components/ScrollFx";
@@ -471,9 +472,14 @@ export default function Home() {
           <section id="telegram" className="block tg-block" aria-labelledby="telegram-title">
             <div>
               <p className="kicker">New: Offload in Telegram</p>
-              <h2 id="telegram-title">
-                Free up space from <mark>Telegram</mark>
-              </h2>
+              <div className="ai-head">
+                <span className="tg-logo" aria-hidden="true">
+                  <TelegramMark size={44} />
+                </span>
+                <h2 id="telegram-title">
+                  Free up space from <mark>Telegram</mark>
+                </h2>
+              </div>
               <p className="lede">
                 Message the Offload bot, link your Google accounts once, and check your storage or move big files with a quick
                 command. It&rsquo;s handy on your phone, and you don&rsquo;t need to open the app.
@@ -498,49 +504,14 @@ export default function Home() {
                 </li>
               </ul>
               <div className="cta tg-cta">
-                <a className="btn btn-main btn-lg" href={TELEGRAM_URL} target="_blank" rel="noopener">
+                <a className="btn btn-lg tg-open" href={TELEGRAM_URL} target="_blank" rel="noopener">
+                  <TelegramMark size={22} className="tg-open-mark" />
                   Open @{TELEGRAM_BOT}
                 </a>
               </div>
             </div>
-            <div className="tg-chat" data-reveal aria-hidden="true">
-              <div className="tg-top">
-                <span className="tg-avatar">O</span>
-                <span>
-                  <b>Offload</b>
-                  <small>bot</small>
-                </span>
-              </div>
-              <div className="tg-msgs">
-                <p className="tg-me">/storage</p>
-                <p className="tg-bot">
-                  <b>1. you@gmail.com</b> (main)
-                  <br />
-                  14.2 GB of 15 GB (95%), 0.8 GB free
-                  <br />
-                  <b>2. you.backup@gmail.com</b>
-                  <br />
-                  1.1 GB of 15 GB (7%), 13.9 GB free
-                </p>
-                <p className="tg-me">/big videos</p>
-                <p className="tg-bot">
-                  <b>Biggest videos in you@gmail.com</b>
-                  <br />
-                  1. Goa trip.mp4 · 3.1 GB
-                  <br />
-                  2. Wedding highlights.mov · 2.4 GB
-                  <br />
-                  3. Birthday.mp4 · 860 MB
-                </p>
-                <p className="tg-me">/move 1 2</p>
-                <p className="tg-bot">
-                  Move 2 items (5.5 GB) to you.backup@gmail.com?
-                  <span className="tg-btns">
-                    <span>✅ Move them</span>
-                    <span>Cancel</span>
-                  </span>
-                </p>
-              </div>
+            <div data-reveal className="demo-lift tg-demo">
+              <TelegramDemo />
             </div>
           </section>
 
