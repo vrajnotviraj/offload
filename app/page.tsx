@@ -7,7 +7,7 @@ import { ClaudeMark, OpenAIMark, WorksWith } from "@/components/BrandMarks";
 import { HeroBackdrop, HeroFloaters, StepArt, PrivacyArt, BandArt } from "@/components/Illustrations";
 import { Ribbon } from "@/components/Ribbon";
 import { ScrollFx } from "@/components/ScrollFx";
-import { APP_URL, FAQS, SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
+import { APP_URL, FAQS, SITE_DESCRIPTION, SITE_NAME, SITE_URL, TELEGRAM_BOT, TELEGRAM_URL } from "@/lib/site";
 
 const jsonLd = {
   "@context": "https://schema.org",
@@ -466,6 +466,82 @@ export default function Home() {
               </a>
             </div>
             <SortShareDemo />
+          </section>
+
+          <section id="telegram" className="block tg-block" aria-labelledby="telegram-title">
+            <div>
+              <p className="kicker">New: Offload in Telegram</p>
+              <h2 id="telegram-title">
+                Free up space from <mark>Telegram</mark>
+              </h2>
+              <p className="lede">
+                Message the Offload bot, link your Google accounts once, and check your storage or move big files with a quick
+                command. It&rsquo;s handy on your phone, and you don&rsquo;t need to open the app.
+              </p>
+              <ul className="trust">
+                <li>
+                  <h3>See your storage</h3>
+                  <p>
+                    <code>/storage</code> shows how full each account is, and <code>/big</code> lists the files taking the most space.
+                  </p>
+                </li>
+                <li>
+                  <h3>Find and move</h3>
+                  <p>
+                    <code>/find holiday</code> searches every account. <code>/move 1 3</code> moves those files to your other account
+                    after you tap Confirm.
+                  </p>
+                </li>
+                <li>
+                  <h3>Nothing deleted</h3>
+                  <p>Files change owner, so the space is freed. Send <code>/unlink</code> any time to disconnect your accounts.</p>
+                </li>
+              </ul>
+              <div className="cta tg-cta">
+                <a className="btn btn-main btn-lg" href={TELEGRAM_URL} target="_blank" rel="noopener">
+                  Open @{TELEGRAM_BOT}
+                </a>
+              </div>
+            </div>
+            <div className="tg-chat" data-reveal aria-hidden="true">
+              <div className="tg-top">
+                <span className="tg-avatar">O</span>
+                <span>
+                  <b>Offload</b>
+                  <small>bot</small>
+                </span>
+              </div>
+              <div className="tg-msgs">
+                <p className="tg-me">/storage</p>
+                <p className="tg-bot">
+                  <b>1. you@gmail.com</b> (main)
+                  <br />
+                  14.2 GB of 15 GB (95%), 0.8 GB free
+                  <br />
+                  <b>2. you.backup@gmail.com</b>
+                  <br />
+                  1.1 GB of 15 GB (7%), 13.9 GB free
+                </p>
+                <p className="tg-me">/big videos</p>
+                <p className="tg-bot">
+                  <b>Biggest videos in you@gmail.com</b>
+                  <br />
+                  1. Goa trip.mp4 · 3.1 GB
+                  <br />
+                  2. Wedding highlights.mov · 2.4 GB
+                  <br />
+                  3. Birthday.mp4 · 860 MB
+                </p>
+                <p className="tg-me">/move 1 2</p>
+                <p className="tg-bot">
+                  Move 2 items (5.5 GB) to you.backup@gmail.com?
+                  <span className="tg-btns">
+                    <span>✅ Move them</span>
+                    <span>Cancel</span>
+                  </span>
+                </p>
+              </div>
+            </div>
           </section>
 
           <section className="block privacy-block" aria-labelledby="privacy-title">

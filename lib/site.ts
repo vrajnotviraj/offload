@@ -13,6 +13,10 @@ export const SITE_DESCRIPTION =
  */
 export const SITE_URL = "https://www.offloadapp.space";
 
+/** The Offload Telegram bot (lib/telegram). */
+export const TELEGRAM_BOT = "offloadappbot";
+export const TELEGRAM_URL = `https://t.me/${TELEGRAM_BOT}`;
+
 /**
  * When each page's content last changed (YYYY-MM-DD). Used for the sitemap's lastmod and the "Last updated" lines,
  * so search engines see a date that only moves when the page really changes. Update it when you edit the page.
