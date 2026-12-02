@@ -21,9 +21,11 @@ const FILE_FIELDS =
 const LIST_FIELDS =
   "nextPageToken,files(id,name,mimeType,size,quotaBytesUsed,modifiedTime,webViewLink,thumbnailLink,appProperties,owners(emailAddress),permissions(emailAddress,pendingOwner))";
 const ID_RE = /^(root|[A-Za-z0-9_-]{5,})$/;
-const CONCURRENCY = 5;
+const CONCURRENCY = 8;
 /** Items handed over at the same time in a transfer. Google slows an account down if it changes much faster. */
 const TRANSFER_PARALLEL = 8;
+/** When fewer listed items than this are left, the next page of the folder is read in the background. */
+const LIST_AHEAD = 40;
 
 export type DriveFile = {
   id: string;
@@ -403,6 +405,13 @@ export async function transfer(
   const movedNow: string[] = [];
   let lastReport = 0;
 
+  // Whether the receiver can see each old parent folder, looked up once per folder rather than once per item.
+  const seen = new Map<string, Promise<boolean>>();
+  const canSeeParent = (id: string) => {
+    if (!seen.has(id)) seen.set(id, canSee(receiver, id));
+    return seen.get(id)!;
+  };
+
   let inboxPromise: Promise<string> | null = state.inbox ? Promise.resolve(state.inbox) : null;
   const inbox = () => {
     if (!inboxPromise) {
@@ -432,7 +441,7 @@ export async function transfer(
         await handOver(sender, receiver, f);
         try {
           // Only picked items (and loose ones) need filing and a label; files inside a moved folder stay put.
-          if (root) await settle(receiver, f, root, inbox, sender.e, !!state.kp);
+          if (root) await settle(receiver, f, root, inbox, sender.e, !!state.kp, canSeeParent);
         } catch (e) {
           // Ownership has moved, so it counts as moved; just say what's off.
           if (state.errors.length < 25) state.errors.push({ id: f.id, name: f.name, detail: `Moved, but couldn't tag or file it: ${errMsg(e)}` });
@@ -492,6 +501,8 @@ export async function transfer(
     while (timeLeft()) {
       const next = listed.shift();
       if (next) {
+        // Read the folder's next page before the workers run out, so nobody waits for it.
+        if (listed.length < LIST_AHEAD && !listing && (state.cur || state.queue.length)) listing = listNext().finally(() => (listing = null));
         active++;
         try {
           await move(next.f, next.root);
@@ -619,10 +630,18 @@ async function handOver(sender: Account, receiver: Account, f: DriveFile) {
  * receiver can't see, file it into "Transferred from <sender>" (created only if it doesn't exist). One PATCH does both.
  * Items inside a folder that came over too stay where they are, keeping the structure.
  */
-async function settle(receiver: Account, f: DriveFile, root: boolean, inbox: () => Promise<string>, from: string, keepInPlace = false) {
+async function settle(
+  receiver: Account,
+  f: DriveFile,
+  root: boolean,
+  inbox: () => Promise<string>,
+  from: string,
+  keepInPlace = false,
+  seeParent: (id: string) => Promise<boolean> = (id) => canSee(receiver, id)
+) {
   const tag = { appProperties: { offloadedFrom: from, offloadedAt: new Date().toISOString() } };
   const parents = f.parents || [];
-  const fileIt = root && !keepInPlace && !(parents.length && (await canSee(receiver, parents[0])));
+  const fileIt = root && !keepInPlace && !(parents.length && (await seeParent(parents[0])));
   if (!fileIt) {
     await drive(receiver, "PATCH", `files/${f.id}`, { fields: "id" }, tag);
     return;
@@ -711,57 +730,103 @@ export async function listPending(acct: Account, pageToken?: string, budgetMs = 
   return { account: acct.e, items, scanned, next_page_token: next || null };
 }
 
-export type AcceptResult = { message: string; done: boolean; accepted: number; bytes: number; failed: number; errors: { id: string; name: string; detail: string }[]; remaining: string[] };
+export type AcceptResult = {
+  message: string;
+  done: boolean;
+  accepted: number;
+  bytes: number;
+  failed: number;
+  errors: { id: string; name: string; detail: string }[];
+  remaining: string[];
+  /** "Transferred from <sender>" folder ids already looked up, by sender. */
+  inboxes?: Record<string, string>;
+};
 
 /**
  * Accepts pending transfers to `receiver`, for up to `budgetMs`. Loose items go into "Transferred from <sender>",
  * like moved items; items inside a folder that came over too stay where they are.
+ *
+ * Several items are accepted at once from one queue, and each old parent folder and "Transferred from" folder is
+ * looked up once, not once per item.
  */
-export async function acceptPending(receiver: Account, ids: string[], budgetMs = 30_000, prev?: AcceptResult): Promise<AcceptResult> {
+export async function acceptPending(
+  receiver: Account,
+  ids: string[],
+  budgetMs = 30_000,
+  prev?: AcceptResult,
+  onProgress?: (r: AcceptResult) => void
+): Promise<AcceptResult> {
   const out: AcceptResult = prev
-    ? { ...prev, remaining: [...prev.remaining], errors: [...prev.errors] }
-    : { message: "", done: false, accepted: 0, bytes: 0, failed: 0, errors: [], remaining: [...new Set(ids)] };
-  const inboxes = new Map<string, Promise<string>>();
+    ? { ...prev, remaining: [...prev.remaining], errors: [...prev.errors], inboxes: { ...prev.inboxes } }
+    : { message: "", done: false, accepted: 0, bytes: 0, failed: 0, errors: [], remaining: [...new Set(ids)], inboxes: {} };
+  const inboxes = new Map<string, Promise<string>>(Object.entries(out.inboxes || {}).map(([k, v]) => [k, Promise.resolve(v)]));
   const inboxFor = (sender: string) => () => {
-    if (!inboxes.has(sender)) inboxes.set(sender, transferFolderId(receiver, `Transferred from ${sender}`));
+    if (!inboxes.has(sender)) {
+      const p = transferFolderId(receiver, `Transferred from ${sender}`).then((id) => ((out.inboxes ||= {})[sender] = id));
+      p.catch(() => inboxes.delete(sender));
+      inboxes.set(sender, p);
+    }
     return inboxes.get(sender)!;
   };
-  const start = Date.now();
-  while (out.remaining.length && Date.now() - start < budgetMs) {
-    const batch = out.remaining.splice(0, CONCURRENCY * 2);
-    await pool(batch, async (id) => {
-      let f: DriveFile | null = null;
-      try {
-        requireId(id);
-        f = await drive<DriveFile>(receiver, "GET", `files/${id}`, { fields: FILE_FIELDS });
-        let perms = f.permissions;
-        if (!perms) {
-          const p = await drive(receiver, "GET", `files/${id}/permissions`, { fields: "permissions(id,emailAddress,role,pendingOwner)" });
-          perms = p.permissions || [];
-        }
-        const mine = (perms || []).find((p) => (p.emailAddress || "").toLowerCase() === receiver.e && p.pendingOwner);
-        if (f.ownedByMe) return; // already accepted
-        if (!mine?.id) throw new Error("Nothing is waiting for this account on that item any more.");
-        const sender = ownerOf(f);
-        await drive(receiver, "PATCH", `files/${id}/permissions/${mine.id}`, { transferOwnership: true, fields: "id" }, { role: "owner" });
-        out.accepted++;
-        out.bytes += sizeOf(f);
-        try {
-          await settle(receiver, f, true, inboxFor(sender), sender);
-        } catch {
-          /* accepted; filing it is a nicety */
-        }
-      } catch (e) {
-        out.failed++;
-        if (out.errors.length < 25) out.errors.push({ id, name: f?.name || id, detail: errMsg(e) });
+  const seen = new Map<string, Promise<boolean>>();
+  const seeParent = (id: string) => {
+    if (!seen.has(id)) seen.set(id, canSee(receiver, id));
+    return seen.get(id)!;
+  };
+  const accept = (id: string, permId: string) =>
+    drive(receiver, "PATCH", `files/${id}/permissions/${permId}`, { transferOwnership: true, fields: "id" }, { role: "owner" });
+
+  const message = () =>
+    out.done
+      ? `Accepted ${count(out.accepted, "item")} (${human(out.bytes)}) into ${receiver.e}.` +
+        (out.failed ? ` ${count(out.failed, "item")} couldn't be accepted: see errors.` : "")
+      : `Accepting into ${receiver.e}: ${count(out.accepted, "item")} so far (${human(out.bytes)})…`;
+  let lastReport = 0;
+  const report = () => {
+    if (!onProgress || Date.now() - lastReport < 250) return;
+    lastReport = Date.now();
+    out.message = message();
+    onProgress({ ...out });
+  };
+
+  const one = async (id: string) => {
+    let f: DriveFile | null = null;
+    try {
+      requireId(id);
+      f = await drive<DriveFile>(receiver, "GET", `files/${id}`, { fields: FILE_FIELDS });
+      if (f.ownedByMe) return; // already accepted
+      let perms = f.permissions;
+      if (!perms) {
+        const p = await drive(receiver, "GET", `files/${id}/permissions`, { fields: "permissions(id,emailAddress,role,pendingOwner)" });
+        perms = p.permissions || [];
       }
-    });
-  }
+      const mine = (perms || []).find((p) => (p.emailAddress || "").toLowerCase() === receiver.e && p.pendingOwner);
+      if (!mine?.id) throw new Error("Nothing is waiting for this account on that item any more.");
+      await accept(id, mine.id);
+      const sender = ownerOf(f);
+      out.accepted++;
+      out.bytes += sizeOf(f);
+      try {
+        await settle(receiver, f, true, inboxFor(sender), sender, false, seeParent);
+      } catch {
+        /* accepted; filing it is a nicety */
+      }
+    } catch (e) {
+      out.failed++;
+      if (out.errors.length < 25) out.errors.push({ id, name: f?.name || id, detail: errMsg(e) });
+    } finally {
+      report();
+    }
+  };
+
+  const start = Date.now();
+  await Promise.all(
+    Array.from({ length: Math.min(CONCURRENCY, out.remaining.length) }, async () => {
+      while (out.remaining.length && Date.now() - start < budgetMs) await one(out.remaining.shift()!);
+    })
+  );
   out.done = !out.remaining.length;
-  out.message = out.done
-    ? `Accepted ${count(out.accepted, "item")} (${human(out.bytes)}) into ${receiver.e}.` +
-      (out.failed ? ` ${count(out.failed, "item")} couldn't be accepted: see errors.` : "")
-    : `Still accepting into ${receiver.e}: ${count(out.accepted, "item")} so far (${human(out.bytes)}). Carrying on…`;
+  out.message = message();
   return out;
 }
 

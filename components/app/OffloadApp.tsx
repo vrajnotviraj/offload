@@ -65,11 +65,13 @@ const ALL_ACCOUNTS: Tab[] = ["gmail", "dupes"];
 type Sel = { id: string; name: string; folder: boolean; bytes: number | null; files: number | null };
 type Job =
   | { kind: "transfer"; from: string; to: string; result: TransferResult | null; running: boolean; error: string; started: number; expected: number | null }
-  | { kind: "accept"; to: string; result: AcceptResult | null; running: boolean; error: string }
+  | { kind: "accept"; to: string; result: AcceptResult | null; running: boolean; error: string; expected: number }
   | { kind: "gmail"; email: string; result: TrashProgress | null; running: boolean; error: string }
   | { kind: "photos"; from: string; to: string; result: CopyProgress | null; running: boolean; error: string }
-  | { kind: "dupes"; result: RemoveResult | null; running: boolean; error: string }
-  | { kind: "balance"; result: BalanceRun | null; running: boolean; error: string };
+  | { kind: "dupes"; result: RemoveResult | null; running: boolean; error: string; expected: number }
+  | { kind: "balance"; result: BalanceRun | null; running: boolean; error: string; expected: number };
+/** A job in the activity panel: it runs in the background while the person carries on. */
+type JobRow = Job & { id: number };
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const date = (iso: string) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -83,7 +85,12 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
   const pickedByHand = useRef(false);
   const [tab, setTab] = useState<Tab>("folders");
   const [sel, setSel] = useState<Map<string, Sel>>(new Map());
-  const [job, setJob] = useState<Job | null>(null);
+  const [jobs, setJobs] = useState<JobRow[]>([]);
+  /** The job whose details window is open. */
+  const [openJob, setOpenJob] = useState<number | null>(null);
+  /** Something finished in the background since the list on screen was loaded. */
+  const [stale, setStale] = useState(false);
+  const nextJob = useRef(1);
   const [confirming, setConfirming] = useState(false);
   const [waitingFor, setWaitingFor] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -201,103 +208,124 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
     ...(picked.some((s) => !s.folder) ? [count(picked.filter((s) => !s.folder).length, "file")] : []),
   ]);
 
+  /** Adds a job to the activity panel and returns a function that updates it. */
+  const startJob = (j: Job) => {
+    const id = nextJob.current++;
+    setJobs((js) => [...js, { ...j, id } as JobRow]);
+    return (patch: Partial<Job>) => setJobs((js) => js.map((x) => (x.id === id ? ({ ...x, ...patch } as JobRow) : x)));
+  };
+  const running = jobs.some((j) => j.running);
+
+  // Leaving the page stops what's running, so ask first.
+  useEffect(() => {
+    if (!running) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [running]);
+
   const runTransfer = async () => {
     if (!from || !to) return;
     setConfirming(false);
     const expected = picked.every((s) => s.files !== null) ? picked.reduce((n, s) => n + (s.files || 0), 0) : null;
     const base = { kind: "transfer" as const, from: from.e, to: to.e, started: Date.now(), expected };
-    setJob({ ...base, result: null, running: true, error: "" });
-    const onProgress = (r: TransferResult) => setJob({ ...base, result: r, running: true, error: "" });
+    const upd = startJob({ ...base, result: null, running: true, error: "" });
+    const onProgress = (r: TransferResult) => upd({ result: r });
+    const ids = picked.map((s) => s.id);
+    // The picked items are on their way: clear them, so the next pick starts fresh while this one runs.
+    setSel((m) => {
+      const n = new Map(m);
+      for (const id of ids) n.delete(id);
+      return n;
+    });
     try {
       // One long run with live progress; in the browser there's no time limit to work around.
-      let res = await transfer(accounts, { ids: picked.map((s) => s.id), from, to, budgetMs: 6 * 3600_000, onProgress });
+      let res = await transfer(accounts, { ids, from, to, budgetMs: 6 * 3600_000, onProgress });
       while (!res.done) res = await transfer(accounts, { state: res.state, budgetMs: 6 * 3600_000, onProgress });
-      setJob({ ...base, result: res, running: false, error: "" });
-      setSel(new Map());
+      upd({ result: res, running: false });
       loadStorage([from, to]);
-      setReload((n) => n + 1);
+      setStale(true);
     } catch (e) {
-      setJob((j) => (j ? { ...j, running: false, error: errText(e) } : j));
+      upd({ running: false, error: errText(e) });
     }
   };
 
   const runAccept = async (receiver: Account, ids: string[]) => {
-    const base = { kind: "accept" as const, to: receiver.e };
-    setJob({ ...base, result: null, running: true, error: "" });
+    const base = { kind: "accept" as const, to: receiver.e, expected: ids.length };
+    const upd = startJob({ ...base, result: null, running: true, error: "" });
     try {
-      let res = await acceptPending(receiver, ids, 4000);
-      setJob({ ...base, result: res, running: !res.done, error: "" });
-      while (!res.done) {
-        res = await acceptPending(receiver, ids, 4000, res);
-        setJob({ ...base, result: res, running: !res.done, error: "" });
-      }
+      // One run with live progress, eight items at a time.
+      const res = await acceptPending(receiver, ids, 6 * 3600_000, undefined, (r) => upd({ result: r }));
+      upd({ result: res, running: false });
       loadStorage(accounts);
-      setReload((n) => n + 1);
+      setStale(true);
     } catch (e) {
-      setJob((j) => (j ? { ...j, running: false, error: errText(e) } : j));
+      upd({ running: false, error: errText(e) });
     }
   };
 
   const runCopy = async (src: Account, dst: Account, sessionId: string) => {
     const base = { kind: "photos" as const, from: src.e, to: dst.e };
-    setJob({ ...base, result: null, running: true, error: "" });
+    const upd = startJob({ ...base, result: null, running: true, error: "" });
+    // The picking session is used up: start the tab afresh, so the next pick can begin while this one copies.
+    setReload((n) => n + 1);
     try {
       await copyPicked(src, dst, sessionId, {
         token: tokenFor,
         relay: relayViaSite,
-        onProgress: (p) => setJob({ ...base, result: p, running: !p.done, error: "" }),
+        onProgress: (p) => upd({ result: p, running: !p.done }),
       });
+      upd({ running: false });
       loadStorage([dst]);
-      setReload((n) => n + 1); // the picking session is used up: start the tab afresh
     } catch (e) {
-      setJob((j) => (j ? { ...j, running: false, error: errText(e) } : j));
+      upd({ running: false, error: errText(e) });
     }
   };
 
   const runTrash = async (acct: Account, search: GmailSearch, limit: number, expected: number) => {
     const base = { kind: "gmail" as const, email: acct.e };
-    setJob({ ...base, result: null, running: true, error: "" });
+    const upd = startJob({ ...base, result: null, running: true, error: "" });
     try {
       const st = await trashMatching(acct, search, {
         limit,
         expected,
-        onProgress: (p) => setJob({ ...base, result: p, running: !p.done, error: "" }),
+        onProgress: (p) => upd({ result: p, running: !p.done }),
       });
-      setJob({ ...base, result: st, running: false, error: "" });
+      upd({ result: st, running: false });
       loadStorage([acct]);
-      setReload((n) => n + 1);
+      setStale(true);
     } catch (e) {
-      setJob((j) => (j ? { ...j, running: false, error: errText(e) } : j));
+      upd({ running: false, error: errText(e) });
     }
   };
 
   const runRemoveDupes = async (groups: DupeRemoval[]) => {
     setDupePlan(null);
-    const base = { kind: "dupes" as const };
-    setJob({ ...base, result: null, running: true, error: "" });
+    const base = { kind: "dupes" as const, expected: groups.reduce((n, g) => n + g.remove.length, 0) };
+    const upd = startJob({ ...base, result: null, running: true, error: "" });
     try {
-      const res = await removeDuplicates(accounts, groups, { onProgress: (r) => setJob({ ...base, result: r, running: true, error: "" }) });
-      setJob({ ...base, result: res, running: false, error: "" });
+      const res = await removeDuplicates(accounts, groups, { onProgress: (r) => upd({ result: r }) });
+      upd({ result: res, running: false });
       loadStorage(accounts.filter((a) => res.accounts.includes(a.e)));
-      setReload((n) => n + 1);
+      setStale(true);
     } catch (e) {
-      setJob((j) => (j ? { ...j, running: false, error: errText(e) } : j));
+      upd({ running: false, error: errText(e) });
     }
   };
 
   const runBalanceJob = async (plan: BalancePlan) => {
     setReviewing(false);
     setBalPlan(null);
-    const base = { kind: "balance" as const };
-    setJob({ ...base, result: null, running: true, error: "" });
+    const base = { kind: "balance" as const, expected: plan.files };
+    const upd = startJob({ ...base, result: null, running: true, error: "" });
     try {
-      const res = await runBalance(accounts, startBalance(plan), { onProgress: (r) => setJob({ ...base, result: r, running: true, error: "" }) });
-      setJob({ ...base, result: res, running: false, error: "" });
+      const res = await runBalance(accounts, startBalance(plan), { onProgress: (r) => upd({ result: r }) });
+      upd({ result: res, running: false });
       loadStorage(accounts);
       readSettings(accounts[0]).then(setBal, () => {});
-      setReload((n) => n + 1);
+      setStale(true);
     } catch (e) {
-      setJob((j) => (j ? { ...j, running: false, error: errText(e) } : j));
+      upd({ running: false, error: errText(e) });
     }
   };
 
@@ -336,6 +364,8 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
     })
     .sort((x, y) => y.free - x.free || x.i - y.i)
     .map((x) => x.e);
+
+  const shown = jobs.find((j) => j.id === openJob) || null;
 
   if (!ready) return <div className="oa" />;
 
@@ -513,13 +543,36 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
                 ["photos", "Google Photos"],
               ] as [Tab, string][]
             ).map(([k, label]) => (
-              <button key={k} role="tab" aria-selected={tab === k} className="oa-tab" onClick={() => setTab(k)}>
+              <button
+                key={k}
+                role="tab"
+                aria-selected={tab === k}
+                className="oa-tab"
+                onClick={() => {
+                  setTab(k);
+                  setStale(false);
+                }}
+              >
                 {label}
               </button>
             ))}
           </nav>
 
           <section className="oa-panel">
+            {stale && (
+              <p className="oa-stale" role="status">
+                Something finished in the background, so this list may be out of date.
+                <button
+                  className="oa-link"
+                  onClick={() => {
+                    setReload((n) => n + 1);
+                    setStale(false);
+                  }}
+                >
+                  Refresh
+                </button>
+              </p>
+            )}
             {from && tab === "folders" && <FoldersTab key={from.e + reload} acct={from} sel={sel} toggle={toggle} setSize={setSize} />}
             {from && tab === "large" && <FilesTab key={from.e + reload} acct={from} sel={sel} toggle={toggle} mode="large" />}
             {from && tab === "media" && <FilesTab key={from.e + reload} acct={from} sel={sel} toggle={toggle} mode="media" />}
@@ -655,43 +708,49 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
         </Modal>
       )}
 
-      {job && (
+      <JobsPanel
+        jobs={jobs}
+        onOpen={setOpenJob}
+        onDismiss={(ids) => setJobs((js) => js.filter((j) => !ids.includes(j.id)))}
+      />
+
+      {shown && (
         <Modal
           title={
-            job.running
-              ? job.kind === "transfer"
+            shown.running
+              ? shown.kind === "transfer"
                 ? "Moving…"
-                : job.kind === "balance"
+                : shown.kind === "balance"
                   ? "Balancing…"
-                : job.kind === "gmail" || job.kind === "dupes"
+                : shown.kind === "gmail" || shown.kind === "dupes"
                   ? "Moving to Trash…"
-                  : job.kind === "photos"
+                  : shown.kind === "photos"
                     ? "Copying…"
                   : "Accepting…"
-              : job.error
+              : shown.error
                 ? "Something went wrong"
                 : "Done"
           }
-          onClose={job.running ? undefined : () => setJob(null)}
+          onClose={() => setOpenJob(null)}
         >
-          {job.running && job.kind !== "gmail" && <div className="oa-strip" aria-hidden="true" />}
-          {job.kind === "gmail" && <TrashFlight p={job.result} running={job.running} />}
-          {!(job.kind === "gmail" && job.running) && (
-            <p className={job.kind === "gmail" ? "oa-fine" : "oa-msg"} aria-live="polite">
-              {job.result?.message || (job.running ? "Getting started…" : "")}
+          {shown.running && shown.kind !== "gmail" && <div className="oa-strip" aria-hidden="true" />}
+          {shown.kind === "gmail" && <TrashFlight p={shown.result} running={shown.running} />}
+          {!(shown.kind === "gmail" && shown.running) && (
+            <p className={shown.kind === "gmail" ? "oa-fine" : "oa-msg"} aria-live="polite">
+              {shown.result?.message || (shown.running ? "Getting started…" : "")}
             </p>
           )}
-          {job.error && <p className="oa-note bad">{job.error}</p>}
-          {job.kind === "photos" && <p className="oa-note">{CANT_DELETE_PHOTOS}</p>}
-          {job.kind === "transfer" && job.running && <Pace job={job} />}
-          {job.kind === "transfer" && job.result && job.result.moved_this_step.length > 0 && job.running && (
-            <p className="oa-fine">Just moved: {job.result.moved_this_step.slice(-5).join(", ")}</p>
+          {shown.error && <p className="oa-note bad">{shown.error}</p>}
+          {shown.kind === "photos" && <p className="oa-note">{CANT_DELETE_PHOTOS}</p>}
+          {shown.kind === "transfer" && shown.running && <Pace job={shown} />}
+          {shown.kind === "transfer" && shown.result && shown.result.moved_this_step.length > 0 && shown.running && (
+            <p className="oa-fine">Just moved: {shown.result.moved_this_step.slice(-5).join(", ")}</p>
           )}
-          {job.result && "errors" in job.result && job.result.errors.length > 0 && (
+          {shown.result && "errors" in shown.result && shown.result.errors.length > 0 && (
             <details className="oa-errors">
-              <summary>{count(job.result.errors.length, "problem")}</summary>
+              <summary>{count(shown.result.errors.length, "problem")}</summary>
               <ul>
-                {job.result.errors.map((e) => (
+                {shown.result.errors.map((e) => (
                   <li key={e.id + e.detail}>
                     <b>{e.name}</b>: {e.detail}
                   </li>
@@ -699,31 +758,42 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
               </ul>
             </details>
           )}
-          {job.running ? (
-            <p className="oa-fine">Keep this tab open until it finishes.</p>
+          {shown.running ? (
+            <div className="oa-actions">
+              <button className="btn btn-main" onClick={() => setOpenJob(null)}>
+                Keep working
+              </button>
+              <p className="oa-fine">It carries on in the background; keep this tab open until it finishes.</p>
+            </div>
           ) : (
             <div className="oa-actions">
-              <button className="btn btn-main" onClick={() => setJob(null)}>
-                Close
+              <button
+                className="btn btn-main"
+                onClick={() => {
+                  setJobs((js) => js.filter((j) => j.id !== shown.id));
+                  setOpenJob(null);
+                }}
+              >
+                Done
               </button>
-              {job.kind === "photos" && job.result && job.result.copied > 0 && job.result.albumUrl && (
-                <a className="btn btn-quiet" href={job.result.albumUrl} target="_blank" rel="noreferrer">
+              {shown.kind === "photos" && shown.result && shown.result.copied > 0 && shown.result.albumUrl && (
+                <a className="btn btn-quiet" href={shown.result.albumUrl} target="_blank" rel="noreferrer">
                   Open the album
                 </a>
               )}
-              {job.kind === "photos" && (
-                <a className="btn btn-quiet" href={googlePhotosUrl(job.from)} target="_blank" rel="noreferrer">
-                  Open {job.from}&rsquo;s Google Photos
+              {shown.kind === "photos" && (
+                <a className="btn btn-quiet" href={googlePhotosUrl(shown.from)} target="_blank" rel="noreferrer">
+                  Open {shown.from}&rsquo;s Google Photos
                 </a>
               )}
-              {job.kind === "dupes" &&
-                job.result?.accounts.map((e) => (
+              {shown.kind === "dupes" &&
+                shown.result?.accounts.map((e) => (
                   <a key={e} className="btn btn-quiet" href={driveTrashUrl(e)} target="_blank" rel="noreferrer">
-                    Open {job.result!.accounts.length > 1 ? `${e}'s` : "Drive's"} Trash
+                    Open {shown.result!.accounts.length > 1 ? `${e}'s` : "Drive's"} Trash
                   </a>
                 ))}
-              {job.kind === "gmail" && job.result && job.result.trashed > 0 && (
-                <a className="btn btn-quiet" href={gmailTrashUrl(job.email)} target="_blank" rel="noreferrer">
+              {shown.kind === "gmail" && shown.result && shown.result.trashed > 0 && (
+                <a className="btn btn-quiet" href={gmailTrashUrl(shown.email)} target="_blank" rel="noreferrer">
                   Open Gmail&rsquo;s Trash
                 </a>
               )}
@@ -736,6 +806,103 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
 }
 
 /* --------------------------------------------------------------------- */
+
+function jobTitle(j: Job): string {
+  switch (j.kind) {
+    case "transfer":
+      return `Moving to ${j.to}`;
+    case "accept":
+      return `Accepting into ${j.to}`;
+    case "gmail":
+      return `Gmail cleanup in ${j.email}`;
+    case "photos":
+      return `Copying photos to ${j.to}`;
+    case "dupes":
+      return "Removing extra copies";
+    case "balance":
+      return "Auto-balancing";
+  }
+}
+
+/** How far along a job is, 0 to 1, when that's known. */
+function jobProgress(j: Job): number | null {
+  if (!j.result) return null;
+  const f = (n: number, of: number | null | undefined) => (of ? Math.min(1, n / of) : null);
+  switch (j.kind) {
+    case "transfer":
+      return f(j.result.moved_so_far, j.expected);
+    case "accept":
+      return f(j.result.accepted + j.result.failed, j.expected);
+    case "gmail":
+      return f(j.result.trashed + j.result.failed, j.result.total);
+    case "photos":
+      return f(j.result.finished, j.result.total);
+    case "dupes":
+      return f(j.result.trashed + j.result.skipped + j.result.failed, j.expected);
+    case "balance":
+      return f(j.result.moved + j.result.failed, j.expected);
+  }
+}
+
+/**
+ * The activity panel: every job, running or finished, in a small box at the side, so the person can carry on
+ * picking and starting other things meanwhile. Details opens the full window for one job.
+ */
+function JobsPanel({ jobs, onOpen, onDismiss }: { jobs: JobRow[]; onOpen: (id: number) => void; onDismiss: (ids: number[]) => void }) {
+  const [folded, setFolded] = useState(false);
+  if (!jobs.length) return null;
+  const busy = jobs.filter((j) => j.running).length;
+  const finished = jobs.filter((j) => !j.running).map((j) => j.id);
+  return (
+    <aside className={`oa-jobs${folded ? " is-folded" : ""}`} aria-label="Activity">
+      <div className="oa-jobs-h">
+        <button className="oa-jobs-toggle" onClick={() => setFolded((f) => !f)} aria-expanded={!folded}>
+          {busy > 0 && <span className="oa-jobs-spin" aria-hidden="true" />}
+          <b>{busy ? `${busy} running` : "All done"}</b>
+          {jobs.length > busy && <span>{` · ${finished.length} finished`}</span>}
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+            <path d={folded ? "m6 15 6-6 6 6" : "m6 9 6 6 6-6"} />
+          </svg>
+        </button>
+        {finished.length > 0 && !folded && (
+          <button className="oa-link" onClick={() => onDismiss(finished)}>
+            Clear finished
+          </button>
+        )}
+      </div>
+      {!folded && (
+        <ul className="oa-jobs-list">
+          {[...jobs].reverse().map((j) => {
+            const pct = jobProgress(j);
+            const state = j.running ? "run" : j.error ? "bad" : "ok";
+            return (
+              <li key={j.id} className={`oa-job is-${state}`}>
+                <div className="oa-job-top">
+                  <span className="oa-job-dot" aria-hidden="true" />
+                  <b title={jobTitle(j)}>{jobTitle(j)}</b>
+                  {!j.running && (
+                    <button className="oa-job-x" aria-label={`Remove ${jobTitle(j)} from the list`} onClick={() => onDismiss([j.id])}>
+                      ×
+                    </button>
+                  )}
+                </div>
+                <p className="oa-job-msg">{j.error || j.result?.message || "Getting started…"}</p>
+                {j.running && (
+                  <div className={`oa-job-bar${pct === null ? " is-unknown" : ""}`} aria-hidden="true">
+                    <i style={pct === null ? undefined : { width: `${Math.max(3, pct * 100)}%` }} />
+                  </div>
+                )}
+                <button className="oa-link oa-job-more" onClick={() => onOpen(j.id)}>
+                  Details
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </aside>
+  );
+}
 
 /** Speed and time left for a running transfer, plus a progress bar when the number of files is known. */
 function Pace({ job }: { job: Extract<Job, { kind: "transfer" }> }) {

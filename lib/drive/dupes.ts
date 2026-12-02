@@ -301,6 +301,10 @@ export type RemoveResult = {
   remaining: DupeRemoval[];
 };
 
+/** Drive calls in flight per account while removing, and sets worked on at once. */
+const PER_ACCOUNT = 8;
+const GROUPS_AT_ONCE = 16;
+
 /**
  * Moves the extra copies to the Trash, group by group. Before touching a group it checks that the copy being kept is
  * still there, not in the Trash, with the same content; each copy is checked to still match before it's trashed.
@@ -331,64 +335,88 @@ export async function removeDuplicates(
   type Meta = { id: string; name: string; md5Checksum?: string; size?: string; trashed?: boolean; ownedByMe?: boolean };
   const meta = (a: Account, id: string) => drive<Meta>(a, "GET", `files/${id}`, { fields: "id,name,md5Checksum,size,trashed,ownedByMe" });
 
-  const one = async (g: DupeRemoval) => {
-    let kept: Meta;
+  // At most PER_ACCOUNT calls in flight per account (Google limits each account's write rate; the caller backs off
+  // when it says so), and up to GROUPS_AT_ONCE sets being worked on, so several accounts are busy at the same time.
+  const slots = new Map<string, { busy: number; queue: (() => void)[] }>();
+  const limited = async <T,>(a: Account, fn: () => Promise<T>): Promise<T> => {
+    let s = slots.get(a.e);
+    if (!s) slots.set(a.e, (s = { busy: 0, queue: [] }));
+    const slot = s;
+    if (slot.busy >= PER_ACCOUNT) await new Promise<void>((r) => slot.queue.push(r));
+    slot.busy++;
     try {
-      kept = await meta(acctOf(g.keep.account), g.keep.id);
-    } catch (e) {
-      const gone = e instanceof DriveError && e.status === 404;
-      for (const r of g.remove) skip(r.id, r.id, gone ? "The copy being kept isn't there any more, so this one was left alone." : `Couldn't check the copy being kept: ${errText(e)}`);
-      return;
-    }
-    if (kept.trashed || !kept.md5Checksum) {
-      for (const r of g.remove) skip(r.id, kept.name, "The copy being kept is in the Trash now, so this one was left alone.");
-      return;
-    }
-    for (const r of g.remove) {
-      if (r.id === g.keep.id) continue;
-      let acct: Account;
-      let f: Meta;
-      try {
-        acct = acctOf(r.account);
-        f = await meta(acct, r.id);
-      } catch (e) {
-        if (e instanceof DriveError && e.status === 404) skip(r.id, r.id, "Already gone.");
-        else fail(r.id, r.id, errText(e));
-        continue;
-      }
-      if (f.trashed) {
-        skip(r.id, f.name, "Already in the Trash.");
-        continue;
-      }
-      if (f.md5Checksum !== kept.md5Checksum || f.size !== kept.size) {
-        skip(r.id, f.name, "It has changed since the check, so it isn't a copy any more. Left alone.");
-        continue;
-      }
-      if (!f.ownedByMe) {
-        skip(r.id, f.name, `${acct.e} doesn't own it any more. Left alone.`);
-        continue;
-      }
-      try {
-        await drive(acct, "PATCH", `files/${r.id}`, { fields: "id" }, { trashed: true });
-        out.trashed++;
-        out.bytes += Number(f.size || 0);
-        if (!out.accounts.includes(acct.e)) out.accounts.push(acct.e);
-      } catch (e) {
-        fail(r.id, f.name, errText(e));
-      }
+      return await fn();
+    } finally {
+      slot.busy--;
+      slot.queue.shift()?.();
     }
   };
+  const look = (a: Account, id: string) => limited(a, () => meta(a, id));
 
-  // A few groups at a time; each group's copies one after another, after its kept copy is checked.
+  const one = async (g: DupeRemoval) => {
+    const copies = g.remove.filter((r) => r.id !== g.keep.id);
+    // Check the kept copy and every copy to remove at the same time; nothing is trashed until all the checks are in.
+    const keptP = (async () => look(acctOf(g.keep.account), g.keep.id))();
+    const copyP = copies.map((r) =>
+      (async () => {
+        const acct = acctOf(r.account);
+        return { acct, f: await look(acct, r.id) };
+      })()
+    );
+    const [keptR, ...copyR] = await Promise.allSettled([keptP, ...copyP]);
+    if (keptR.status === "rejected") {
+      const e = keptR.reason;
+      const gone = e instanceof DriveError && e.status === 404;
+      for (const r of copies) skip(r.id, r.id, gone ? "The copy being kept isn't there any more, so this one was left alone." : `Couldn't check the copy being kept: ${errText(e)}`);
+      return;
+    }
+    const kept = keptR.value as Meta;
+    if (kept.trashed || !kept.md5Checksum) {
+      for (const r of copies) skip(r.id, kept.name, "The copy being kept is in the Trash now, so this one was left alone.");
+      return;
+    }
+    await Promise.all(
+      copies.map(async (r, i) => {
+        const res = copyR[i] as PromiseSettledResult<{ acct: Account; f: Meta }>;
+        if (res.status === "rejected") {
+          const e = res.reason;
+          if (e instanceof DriveError && e.status === 404) skip(r.id, r.id, "Already gone.");
+          else fail(r.id, r.id, errText(e));
+          return;
+        }
+        const { acct, f } = res.value;
+        if (f.trashed) return skip(r.id, f.name, "Already in the Trash.");
+        if (f.md5Checksum !== kept.md5Checksum || f.size !== kept.size)
+          return skip(r.id, f.name, "It has changed since the check, so it isn't a copy any more. Left alone.");
+        if (!f.ownedByMe) return skip(r.id, f.name, `${acct.e} doesn't own it any more. Left alone.`);
+        try {
+          await limited(acct, () => drive(acct, "PATCH", `files/${r.id}`, { fields: "id" }, { trashed: true }));
+          out.trashed++;
+          out.bytes += Number(f.size || 0);
+          if (!out.accounts.includes(acct.e)) out.accounts.push(acct.e);
+        } catch (e) {
+          fail(r.id, f.name, errText(e));
+        }
+      })
+    );
+  };
+
+  // Progress is reported at most every 250 ms, so a fast run doesn't spend its time redrawing.
+  let lastReport = 0;
+  const report = () => {
+    if (!o.onProgress || Date.now() - lastReport < 250) return;
+    lastReport = Date.now();
+    out.message = removeMessage(out);
+    o.onProgress({ ...out });
+  };
   const worker = async () => {
     while (out.remaining.length && (!o.budgetMs || Date.now() - start < o.budgetMs)) {
       const g = out.remaining.shift()!;
       await one(g);
-      out.message = removeMessage(out);
-      o.onProgress?.({ ...out });
+      report();
     }
   };
-  await Promise.all(Array.from({ length: 4 }, worker));
+  await Promise.all(Array.from({ length: GROUPS_AT_ONCE }, worker));
   out.done = !out.remaining.length;
   out.message = removeMessage(out);
   return out;

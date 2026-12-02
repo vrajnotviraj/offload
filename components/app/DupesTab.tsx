@@ -6,7 +6,7 @@ import { count, human, listing } from "@/lib/drive/engine";
 import { findDuplicates, nameFolders, type DupeGroup, type DupeRemoval, type DupeScan } from "@/lib/drive/dupes";
 
 type View = "all" | "across" | "within";
-const PAGE = 40;
+const PAGE = 25;
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const date = (iso: string) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -32,11 +32,12 @@ export function DupesTab({
   const [error, setError] = useState("");
   const [run, setRun] = useState(0);
   const [view, setView] = useState<View>("all");
-  const [shown, setShown] = useState(PAGE);
+  const [page, setPage] = useState(0);
   const [keepPick, setKeepPick] = useState<Record<string, string>>({});
   const [off, setOff] = useState<Set<string>>(new Set());
   const [, named] = useState(0);
   const stop = useRef<() => void>(() => {});
+  const listTop = useRef<HTMLDivElement>(null);
   const order = useRef(roomOrder);
   order.current = roomOrder;
 
@@ -62,7 +63,13 @@ export function DupesTab({
     const all = scan?.groups || [];
     return view === "across" ? all.filter((g) => g.across_accounts) : view === "within" ? all.filter((g) => !g.across_accounts) : all;
   }, [scan, view]);
-  const visible = groups.slice(0, shown);
+  const pages = Math.max(1, Math.ceil(groups.length / PAGE));
+  const cur = Math.min(page, pages - 1);
+  const visible = groups.slice(cur * PAGE, (cur + 1) * PAGE);
+  const goTo = (p: number) => {
+    setPage(Math.max(0, Math.min(pages - 1, p)));
+    listTop.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
 
   // Look up which folder each visible copy is in, so the person can tell the copies apart.
   useEffect(() => {
@@ -169,7 +176,7 @@ export function DupesTab({
                 aria-pressed={view === k}
                 onClick={() => {
                   setView(k);
-                  setShown(PAGE);
+                  setPage(0);
                 }}
               >
                 {label}
@@ -183,6 +190,23 @@ export function DupesTab({
         <p className="oa-empty">{scan.sets ? "None of these here." : "No duplicates. Every file is stored once."}</p>
       )}
 
+      <div ref={listTop} className="dp-anchor" />
+      {groups.length > PAGE && (
+        <Pager
+          page={cur}
+          pages={pages}
+          total={groups.length}
+          onPage={goTo}
+          pageOff={visible.every((g) => off.has(g.key))}
+          onTogglePage={(on) =>
+            setOff((s) => {
+              const n = new Set(s);
+              for (const g of visible) on ? n.delete(g.key) : n.add(g.key);
+              return n;
+            })
+          }
+        />
+      )}
       <ul className="dp-groups">
         {visible.map((g) => {
           const keepId = keepOf(g);
@@ -236,11 +260,7 @@ export function DupesTab({
           );
         })}
       </ul>
-      {groups.length > shown && (
-        <button className="btn btn-quiet oa-more" onClick={() => setShown((n) => n + PAGE)}>
-          Show more ({count(groups.length - shown, "set")} left)
-        </button>
-      )}
+      {groups.length > PAGE && <Pager page={cur} pages={pages} total={groups.length} onPage={goTo} />}
 
       {!running && chosen.length > 0 && (
         <div className="oa-bar" role="region" aria-label="Clean up">
@@ -262,6 +282,69 @@ export function DupesTab({
         </div>
       )}
     </div>
+  );
+}
+
+/** Page numbers to show: the first, the last, and two either side of the current one, with gaps as null. */
+function pageList(page: number, pages: number): (number | null)[] {
+  const keep = new Set([0, pages - 1, page - 2, page - 1, page, page + 1, page + 2].filter((p) => p >= 0 && p < pages));
+  const sorted = [...keep].sort((a, b) => a - b);
+  const out: (number | null)[] = [];
+  sorted.forEach((p, i) => {
+    if (i && p - sorted[i - 1] > 1) out.push(p - sorted[i - 1] === 2 ? p - 1 : null);
+    out.push(p);
+  });
+  return out;
+}
+
+function Pager({
+  page,
+  pages,
+  total,
+  onPage,
+  pageOff,
+  onTogglePage,
+}: {
+  page: number;
+  pages: number;
+  total: number;
+  onPage: (p: number) => void;
+  /** Whether every set on this page is unticked; with onTogglePage, shows Tick / Untick this page. */
+  pageOff?: boolean;
+  onTogglePage?: (on: boolean) => void;
+}) {
+  const from = page * PAGE + 1;
+  const to = Math.min(total, (page + 1) * PAGE);
+  return (
+    <nav className="dp-pager" aria-label="Pages of duplicate sets">
+      <span className="dp-range">
+        Sets {from.toLocaleString("en-US")}–{to.toLocaleString("en-US")} of {total.toLocaleString("en-US")}
+        {onTogglePage && (
+          <button className="oa-link" onClick={() => onTogglePage(!!pageOff)}>
+            {pageOff ? "Tick this page" : "Untick this page"}
+          </button>
+        )}
+      </span>
+      <span className="dp-pages">
+        <button className="dp-pg" onClick={() => onPage(page - 1)} disabled={page === 0} aria-label="Previous page">
+          ‹
+        </button>
+        {pageList(page, pages).map((p, i) =>
+          p === null ? (
+            <span key={`gap${i}`} className="dp-gap" aria-hidden="true">
+              …
+            </span>
+          ) : (
+            <button key={p} className="dp-pg" aria-current={p === page ? "page" : undefined} aria-label={`Page ${p + 1}`} onClick={() => onPage(p)}>
+              {p + 1}
+            </button>
+          )
+        )}
+        <button className="dp-pg" onClick={() => onPage(page + 1)} disabled={page >= pages - 1} aria-label="Next page">
+          ›
+        </button>
+      </span>
+    </nav>
   );
 }
 

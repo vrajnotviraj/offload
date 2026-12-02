@@ -30,8 +30,8 @@ export type GmailSearch = { filters: GmailFilter[]; words?: string; subject?: st
 const PAGE = 500;
 /** messages.batchModify takes at most 1,000 ids a call. */
 const BATCH = 1000;
-/** batchModify calls in flight at once: 2 × 50 quota units stays well under Gmail's 250 units a second per person. */
-const IN_FLIGHT = 2;
+/** batchModify calls in flight at once: 3 × 50 quota units stays under Gmail's 250 units a second per person. */
+const IN_FLIGHT = 3;
 const COUNT_CAP = 25_000;
 const PREVIEW = 20;
 /** Re-searches after the first pass, to pick up anything a shifting page skipped. */
