@@ -69,6 +69,14 @@ export function TelegramDemo() {
     return () => io.disconnect();
   }, []);
 
+  // Lights up the point beside the chat that matches what the chat is showing (see .tg-block[data-step]).
+  useEffect(() => {
+    const section = root.current?.closest("section");
+    if (!section) return;
+    if (!playing) return void delete section.dataset.step;
+    section.dataset.step = shown === 0 ? "" : shown <= 4 ? "1" : shown <= 6 ? "2" : "3";
+  }, [shown, playing]);
+
   useEffect(() => {
     if (!playing) return;
     let cancelled = false;

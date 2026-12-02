@@ -472,7 +472,7 @@ export default function Home() {
           <section id="telegram" className="block tg-block" aria-labelledby="telegram-title">
             <div>
               <p className="kicker">New: Offload in Telegram</p>
-              <div className="ai-head">
+              <div className="ai-head" data-reveal>
                 <span className="tg-logo" aria-hidden="true">
                   <TelegramMark size={44} />
                 </span>
@@ -485,25 +485,25 @@ export default function Home() {
                 command. It&rsquo;s handy on your phone, and you don&rsquo;t need to open the app.
               </p>
               <ul className="trust">
-                <li>
+                <li className="tg-point" data-reveal style={{ "--d": 0 } as React.CSSProperties}>
                   <h3>See your storage</h3>
                   <p>
                     <code>/storage</code> shows how full each account is, and <code>/big</code> lists the files taking the most space.
                   </p>
                 </li>
-                <li>
+                <li className="tg-point" data-reveal style={{ "--d": 1 } as React.CSSProperties}>
                   <h3>Find and move</h3>
                   <p>
                     <code>/find holiday</code> searches every account. <code>/move 1 3</code> moves those files to your other account
                     after you tap Confirm.
                   </p>
                 </li>
-                <li>
+                <li className="tg-point" data-reveal style={{ "--d": 2 } as React.CSSProperties}>
                   <h3>Nothing deleted</h3>
                   <p>Files change owner, so the space is freed. Send <code>/unlink</code> any time to disconnect your accounts.</p>
                 </li>
               </ul>
-              <div className="cta tg-cta">
+              <div className="cta tg-cta" data-reveal style={{ "--d": 3 } as React.CSSProperties}>
                 <a className="btn btn-lg tg-open" href={TELEGRAM_URL} target="_blank" rel="noopener">
                   <TelegramMark size={22} className="tg-open-mark" />
                   Open @{TELEGRAM_BOT}

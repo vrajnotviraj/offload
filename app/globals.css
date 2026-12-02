@@ -663,4 +663,11 @@ details p { margin:0 0 20px; color:var(--ink-2); max-width:70ch; animation:faq-i
 .tg-btns span { flex:1; text-align:center; padding:6px 8px; border-radius:8px; background:var(--slate-soft); font-weight:600; font-size:13px; transition:background .2s, scale .2s; }
 .tg-btns .tg-tap { background:#CDE7F6; animation:tg-tap .45s ease; }
 @keyframes tg-tap { 40% { scale:.92; } 100% { scale:1; } }
+.tg-point { transition:border-color .35s, background .35s, translate .35s; border-radius:0 12px 12px 0; padding-top:6px; padding-bottom:6px; }
+.tg-point h3 { transition:color .35s; }
+.tg-block[data-step="1"] .tg-point:nth-child(1), .tg-block[data-step="2"] .tg-point:nth-child(2), .tg-block[data-step="3"] .tg-point:nth-child(3) { background:linear-gradient(90deg, rgba(34,158,217,.12), transparent 85%); border-left-color:#229ED9; translate:6px 0; }
+.tg-block[data-step="1"] .tg-point:nth-child(1) code, .tg-block[data-step="2"] .tg-point:nth-child(2) code { background:#CDE7F6; }
+.tg-block .ai-head.is-in mark { background-repeat:no-repeat; background-size:100% 100%; animation:mark-sweep .9s .45s cubic-bezier(.6,0,.2,1) backwards; }
+.tg-block .ai-head.is-in .tg-logo svg { animation:tg-fly .9s cubic-bezier(.2,.9,.3,1.2) backwards, tg-float 4s 1s ease-in-out infinite; }
+@keyframes tg-fly { from { translate:-60px 30px; rotate:25deg; opacity:0; scale:.6; } }
 @media (max-width:900px) { .tg-block { grid-template-columns:1fr; gap:28px; } }
