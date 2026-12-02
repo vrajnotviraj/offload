@@ -21,7 +21,7 @@ import {
   type TransferResult,
 } from "@/lib/drive/engine";
 import { allowGmail, allowScope, hasGmail, hasScope, initBrowserAuth, onReauthNeeded, reauth, signIn, signOut, tokenFor } from "@/lib/drive/browserAuth";
-import { DRIVE_SCOPE, LIBRARY_SCOPE, PICKER_SCOPE, ScopeNeededError } from "@/lib/drive/api";
+import { APPDATA_SCOPE, DRIVE_SCOPE, LIBRARY_SCOPE, PICKER_SCOPE, ScopeNeededError } from "@/lib/drive/api";
 import {
   CANT_DELETE_PHOTOS,
   copyPicked,
@@ -52,6 +52,8 @@ import { TrashFlight } from "@/components/app/TrashFlight";
 import { PeopleSorter } from "@/components/app/PeopleSorter";
 import { PhotoTagger } from "@/components/app/PhotoTagger";
 import { DupesTab } from "@/components/app/DupesTab";
+import { BalanceReview, BalanceSettingsForm } from "@/components/app/Balance";
+import { planBalance, readSettings, runBalance, startBalance, type BalancePlan, type BalanceRun, type BalanceSettings } from "@/lib/drive/balance";
 import { driveTrashUrl, removeDuplicates, type DupeRemoval, type RemoveResult } from "@/lib/drive/dupes";
 
 const MAX_ACCOUNTS = 5;
@@ -66,7 +68,8 @@ type Job =
   | { kind: "accept"; to: string; result: AcceptResult | null; running: boolean; error: string }
   | { kind: "gmail"; email: string; result: TrashProgress | null; running: boolean; error: string }
   | { kind: "photos"; from: string; to: string; result: CopyProgress | null; running: boolean; error: string }
-  | { kind: "dupes"; result: RemoveResult | null; running: boolean; error: string };
+  | { kind: "dupes"; result: RemoveResult | null; running: boolean; error: string }
+  | { kind: "balance"; result: BalanceRun | null; running: boolean; error: string };
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const date = (iso: string) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -87,6 +90,12 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
   const [notice, setNotice] = useState("");
   const [sortingPeople, setSortingPeople] = useState(false);
   const [dupePlan, setDupePlan] = useState<{ groups: DupeRemoval[]; copies: number; bytes: number } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Auto-balance settings (null until read; they need Offload's private-notes permission), and today's plan. */
+  const [bal, setBal] = useState<BalanceSettings | null>(null);
+  const [balPlan, setBalPlan] = useState<BalancePlan | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const balChecked = useRef("");
   const [reload, setReload] = useState(0);
 
   const byEmail = useCallback((e: string) => accounts.find((a) => a.e === e), [accounts]);
@@ -276,6 +285,48 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
     }
   };
 
+  const runBalanceJob = async (plan: BalancePlan) => {
+    setReviewing(false);
+    setBalPlan(null);
+    const base = { kind: "balance" as const };
+    setJob({ ...base, result: null, running: true, error: "" });
+    try {
+      const res = await runBalance(accounts, startBalance(plan), { onProgress: (r) => setJob({ ...base, result: r, running: true, error: "" }) });
+      setJob({ ...base, result: res, running: false, error: "" });
+      loadStorage(accounts);
+      readSettings(accounts[0]).then(setBal, () => {});
+      setReload((n) => n + 1);
+    } catch (e) {
+      setJob((j) => (j ? { ...j, running: false, error: errText(e) } : j));
+    }
+  };
+
+  // When Offload opens (or the accounts change), check the main account against the auto-balance settings, once.
+  useEffect(() => {
+    const key = accounts.map((a) => a.e).join(" ");
+    if (accounts.length < 2 || balChecked.current === key || !hasScope(accounts[0].e, APPDATA_SCOPE)) return;
+    balChecked.current = key;
+    let live = true;
+    (async () => {
+      try {
+        const s = await readSettings(accounts[0]);
+        if (!live) return;
+        setBal(s);
+        if (!s.on) return;
+        const plan = await planBalance(accounts, s);
+        if (!live || !plan.needed) return;
+        if (s.mode === "auto") runBalanceJob(plan);
+        else setBalPlan(plan);
+      } catch {
+        /* the check is a nicety; Settings shows any problem */
+      }
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accounts]);
+
   // Accounts with the most free space first: in Duplicates, the copy there is the one suggested for keeping.
   const roomOrder = accounts
     .map((a, i) => {
@@ -296,9 +347,21 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
           <span>Offload</span>
           <span className="oa-beta">Beta</span>
         </a>
-        <a className="oa-toplink" href="/privacy">
-          Privacy
-        </a>
+        <span className="oa-toplinks">
+          {accounts.length > 0 && (
+            <button className="oa-toplink oa-gear" onClick={() => setSettingsOpen(true)}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+                <circle cx="16" cy="7" r="2" />
+                <circle cx="10" cy="17" r="2" />
+              </svg>
+              Settings
+            </button>
+          )}
+          <a className="oa-toplink" href="/privacy">
+            Privacy
+          </a>
+        </span>
       </header>
 
       {waitingFor.length > 0 && (
@@ -363,6 +426,33 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
               </button>
             )}
           </section>
+
+          {balPlan && (
+            <div className="bl-banner" role="status">
+              <p>
+                <b>Auto-balance:</b> {balPlan.main} is at {balPlan.main_percent}%, over your {balPlan.keep_below}% limit. Moving{" "}
+                {count(balPlan.files, "file")} ({balPlan.total}) brings it to about {balPlan.main_percent_after}%.
+              </p>
+              <span className="oa-actions">
+                <button className="btn btn-main" onClick={() => setReviewing(true)}>
+                  Review
+                </button>
+                <button className="btn btn-quiet" onClick={() => setBalPlan(null)}>
+                  Not now
+                </button>
+              </span>
+            </div>
+          )}
+          {!balPlan && bal?.on && accounts.length > 1 && (
+            <p className="bl-status">
+              <span className="bl-dot" aria-hidden="true" />
+              Auto-balance is on: {accounts[0].e} stays under {bal.keepBelow}%
+              {bal.last ? `. Last moved ${count(bal.last.files, "file")} on ${date(bal.last.at)}` : ""}.
+              <button className="oa-link" onClick={() => setSettingsOpen(true)}>
+                Change
+              </button>
+            </p>
+          )}
 
           {accounts.length > 1 && !ALL_ACCOUNTS.includes(tab) && (
             <section className="oa-route" aria-label="Where files go">
@@ -483,6 +573,39 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
         </Modal>
       )}
 
+      {settingsOpen && accounts.length > 0 && (
+        <Modal title="Settings" wide onClose={() => setSettingsOpen(false)}>
+          <h3 className="bl-h">Auto-balance</h3>
+          <BalanceSettingsForm
+            accounts={accounts}
+            settings={bal}
+            onSaved={(s) => {
+              setBal(s);
+              setBalPlan(null);
+              // Saving never moves anything by itself: if the main account is already over, offer it as a banner.
+              if (s.on)
+                planBalance(accounts, s)
+                  .then((p) => p.needed && setBalPlan(p))
+                  .catch(() => {});
+            }}
+          />
+        </Modal>
+      )}
+
+      {reviewing && balPlan && (
+        <Modal title="Balance your accounts?" wide onClose={() => setReviewing(false)}>
+          <BalanceReview plan={balPlan} />
+          <div className="oa-actions">
+            <button className="btn btn-main" onClick={() => runBalanceJob(balPlan)}>
+              Move {count(balPlan.files, "file")}
+            </button>
+            <button className="btn btn-quiet" onClick={() => setReviewing(false)}>
+              Cancel
+            </button>
+          </div>
+        </Modal>
+      )}
+
       {dupePlan && (
         <Modal title="Move the extra copies to the Trash?" onClose={() => setDupePlan(null)}>
           <p>
@@ -538,6 +661,8 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
             job.running
               ? job.kind === "transfer"
                 ? "Moving…"
+                : job.kind === "balance"
+                  ? "Balancing…"
                 : job.kind === "gmail" || job.kind === "dupes"
                   ? "Moving to Trash…"
                   : job.kind === "photos"

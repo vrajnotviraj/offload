@@ -71,6 +71,13 @@ export default function Privacy() {
             photos, names or file lists. Asking the assistant to stop watching deletes the note.
           </p>
           <p>
+            Auto-balancing settings are kept the same way: if you open Settings and allow it, Offload keeps one small private note
+            in your main account&rsquo;s application data folder with the settings you chose (your limit, which files may move,
+            ask or move automatically) and the date, number and size of the last balance. That&rsquo;s how the web app, your AI app
+            and the Telegram bot share them. It holds no file names or lists. Turning auto-balancing off stops
+            it from moving anything.
+          </p>
+          <p>
             Early access: Offload is open to its first 100 people for now. To count them, it keeps a list in a Google Sheet that
             only the developer can open: the email address of the first account each person signs in with, when, and whether it
             was the web app or an AI app. If the spots are taken, that email (and the name you give, if you use the waitlist form)

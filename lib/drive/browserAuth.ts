@@ -5,9 +5,9 @@
  * about an hour; once one runs out, calls for that account wait until the person clicks Continue (Google's window may
  * only open on a click), then carry on. Sign out removes an account from this browser.
  */
-import { DRIVE_SCOPE, GMAIL_SCOPE, LIBRARY_SCOPE, PICKER_SCOPE, ScopeNeededError, scopeName, setTokenSource, type Account } from "./api";
+import { APPDATA_SCOPE, DRIVE_SCOPE, GMAIL_SCOPE, LIBRARY_SCOPE, PICKER_SCOPE, ScopeNeededError, scopeName, setTokenSource, type Account } from "./api";
 
-const KNOWN_SCOPES = [DRIVE_SCOPE, GMAIL_SCOPE, PICKER_SCOPE, LIBRARY_SCOPE];
+const KNOWN_SCOPES = [DRIVE_SCOPE, GMAIL_SCOPE, PICKER_SCOPE, LIBRARY_SCOPE, APPDATA_SCOPE];
 
 const GIS_SRC = "https://accounts.google.com/gsi/client";
 const KEY = "offload.tokens.v2";

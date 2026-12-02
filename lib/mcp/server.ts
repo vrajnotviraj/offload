@@ -3,6 +3,7 @@ import { z } from "zod";
 import { addToFolder, count, createFolder, describeFind, findFiles, folderIn, folderSize, human, listing, storage, transfer } from "@/lib/drive/engine";
 import type { SizeState, TransferState } from "@/lib/drive/engine";
 import { findDuplicates, nameFolders, removeDuplicates, driveTrashUrl, type RemoveResult } from "@/lib/drive/dupes";
+import { describeSettings, planBalance, readSettings, runBalance, saveSettings, startBalance, type BalanceState } from "@/lib/drive/balance";
 import { packCursor, unpackCursor } from "./cursor";
 import type { Account } from "./google";
 import { accessToken } from "./google"; // importing it also registers the server-side Google token source
@@ -39,6 +40,12 @@ const TRANSFER_BUDGET_MS = 40_000;
 const PHOTOS_BUDGET_MS = 35_000;
 /** How long one find_duplicates call checks files, and one remove_duplicates call trashes them. */
 const DUPES_BUDGET_MS = 40_000;
+/** How long one balance_accounts call works (planning included) before handing back a continue_token. */
+const BALANCE_BUDGET_MS = 40_000;
+/** The prompt for the AI app's daily scheduled task that keeps the main account balanced. */
+const BALANCE_DAILY_PROMPT =
+  "Use Offload's balance_accounts to check my main Google account against my auto-balance settings. If a balance is needed and my settings say mode auto, " +
+  "call balance_accounts again with move=true (and continue_token until done) and tell me what moved. If my settings say ask, tell me what it would move and ask me first. If nothing is needed, just say so in one line.";
 /** How long one share_drive_folder call spends sharing the files a folder's shortcuts point to. */
 const SHARE_BUDGET_MS = 35_000;
 
@@ -52,6 +59,7 @@ Getting started: when the person first brings Offload into a conversation withou
 5. Sort photos into albums or folders: pick photos, group them (by person, trip, place) and file each group into its own album or Drive folder.
 6. Watch for new events: a daily check that spots when Google Photos grows by 100 MB or more (a trip, a wedding, a party) and offers to send that event's photos to the people in them.
 7. Find duplicates: files stored more than once, in one account or across accounts, and the space removing the extra copies frees.
+8. Auto-balance: keep the main account under a limit (say 80%) by handing new files over to the other accounts, checked once a day.
 Leave out options that don't fit (with one account, nothing can move between accounts), and lead with the one their storage points to (an account almost full → free up space). When they already asked for something specific, do that instead of listing options.
 
 Offload moves Google Drive files between the person's own Google accounts (2 to 5 of them, linked when the connector was added) by transferring ownership, which frees storage in the account they leave. The first linked account is their main account.
@@ -65,6 +73,8 @@ Moving: get_accounts → find_files / folder_size to pick what to move → confi
 Only files the sending account owns can be moved; files owned by anyone else are skipped. Moved items keep their folder structure; loose ones land in "Transferred from <sender>" in the receiving account's My Drive. A transfer can be undone by moving the items back. Nothing is deleted.
 
 Duplicates: find_duplicates checks every linked account (biggest files first) for files stored more than once, by content, whatever they're called, and suggests which copy of each to keep (shared copies first, then the account with the most room, then the oldest). Show the sets as a short table (file, copies, where each copy is, which is kept, space freed), biggest saving first, then the total and what each account gets back. If it returns done: false, say which sizes it covered (complete_down_to) and offer to check smaller files with a higher min_size_mb or to use the web app. Before remove_duplicates, confirm with the person: list what goes to the Trash and what's kept, and let them change which copy is kept. remove_duplicates only moves copies to the Trash, never deletes for good, and checks first that the kept copy is still there with the same content. Space frees once Drive's Trash is emptied (Drive empties it after 30 days, or the person does it themselves): pass on the trash links.
+
+Auto-balancing: auto_balance_settings reads or changes the settings, which live in a private note in the main account's Drive and are shared with the Offload web app and Telegram bot. They say: keep the main account under keep_below_percent; never fill another account past receiver_max_percent; what moves (new = files added since balancing was turned on, biggest first; any = any file, untouched longest first); which kinds (all, or photos and videos); a minimum size; and mode (ask first, or move automatically). When the person wants it on, agree the settings with them, save them, then set up a daily scheduled task in this app with daily_check.prompt if the app has scheduled tasks (if not, tell them to ask "balance my accounts" now and then; the web app and Telegram bot also check). balance_accounts without move only plans: which files would go to which account and where the main account would end up. With move=true it moves them: only after the person said yes, or in the daily task when the settings' mode is auto. Moved files stay in the same folders in the main account's Drive (it keeps edit access); only ownership changes, so they stop counting against its storage.
 
 Folders: create_drive_folder makes an empty folder in any linked account's Drive (in My Drive, or inside parent_id) and returns its folder_id. add_to_drive_folder files things into a folder in the same account: how=move moves them there; how=shortcut leaves them where they are and adds a shortcut (no extra storage), which is how one file goes into several folders, since Drive keeps each file in one folder.
 
@@ -474,6 +484,125 @@ export function buildServer(accounts: Account[], site?: string): McpServer {
           trash: res.accounts.map((e) => ({ account: e, link: driveTrashUrl(e) })),
           ...(res.done ? {} : { continue_token: packCursor({ ...res, k: "dupes" }) }),
         });
+      } catch (e) {
+        return failure(e);
+      }
+    }
+  );
+
+  /* --------------------------- Auto-balancing --------------------------- */
+
+  server.registerTool(
+    "auto_balance_settings",
+    {
+      title: "Auto-balance settings",
+      description:
+        `Reads or changes auto-balancing for the main account (${main.e}): keep it under a storage limit by handing files over to the other ` +
+        "linked accounts, the one with the most room first. Call with no arguments to read the settings. Pass any setting to change it " +
+        "(turning it on starts the clock for \"new files\"). Returns the settings, a plain description, and the prompt for a daily scheduled task.",
+      inputSchema: {
+        on: z.boolean().optional(),
+        keep_below_percent: z.number().int().min(30).max(95).optional().describe("Keep the main account under this % of its storage. Default 80."),
+        receiver_max_percent: z.number().int().min(30).max(98).optional().describe("Never fill another account past this %. Default 90."),
+        what: z.enum(["new", "any"]).optional().describe("new: only files added since balancing was turned on, biggest first (default). any: any file, untouched longest first."),
+        kinds: z.enum(["all", "media"]).optional().describe("all files (default), or media = photos and videos only."),
+        min_size_mb: z.number().min(0).max(10000).optional().describe("Skip files smaller than this. Default 1."),
+        mode: z.enum(["ask", "auto"]).optional().describe("ask: propose and wait for a yes (default). auto: the daily check moves files straight away."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      try {
+        if (accounts.length < 2) throw new Error("Auto-balancing needs a second linked account to move files to. Reconnect Offload and add one.");
+        const changes = {
+          ...(args.on !== undefined ? { on: args.on } : {}),
+          ...(args.keep_below_percent !== undefined ? { keepBelow: args.keep_below_percent } : {}),
+          ...(args.receiver_max_percent !== undefined ? { receiverMax: args.receiver_max_percent } : {}),
+          ...(args.what ? { what: args.what } : {}),
+          ...(args.kinds ? { kinds: args.kinds } : {}),
+          ...(args.min_size_mb !== undefined ? { minMb: args.min_size_mb } : {}),
+          ...(args.mode ? { mode: args.mode } : {}),
+        };
+        const changed = Object.keys(changes).length > 0;
+        const st = changed ? await saveSettings(main, changes) : await readSettings(main);
+        return text({
+          message: (changed ? "Saved. " : "") + describeSettings(st, main.e),
+          main_account: main.e,
+          settings: {
+            on: st.on,
+            keep_below_percent: st.keepBelow,
+            receiver_max_percent: st.receiverMax,
+            what: st.what,
+            kinds: st.kinds,
+            min_size_mb: st.minMb,
+            mode: st.mode,
+            new_files_since: st.since || null,
+          },
+          ...(st.last ? { last_balance: { at: st.last.at, files: st.last.files, size: human(st.last.bytes), to: st.last.to } } : {}),
+          ...(st.on
+            ? {
+                daily_check: {
+                  prompt: BALANCE_DAILY_PROMPT,
+                  note: "Offload can't run on a schedule by itself. Set this up as a daily scheduled task in this app if it has them. The Offload web app also checks when it's opened, and the Telegram bot checks daily.",
+                },
+              }
+            : {}),
+        });
+      } catch (e) {
+        return failure(e);
+      }
+    }
+  );
+
+  server.registerTool(
+    "balance_accounts",
+    {
+      title: "Balance the main account",
+      description:
+        "Checks the main account against the auto-balance settings and works out which files to hand over to which account to get it back " +
+        "under its limit (move=false, the default: nothing changes). With move=true it moves them, after the person said yes, or in the daily " +
+        "check when the settings' mode is auto. Moved files stay in the same folders in the main account's Drive; only ownership, and so the " +
+        "storage, changes. While done is false, call again with only continue_token.",
+      inputSchema: {
+        move: z.boolean().default(false).describe("Actually move the files. Without it, only the plan is returned."),
+        continue_token: z.string().optional().describe("From a previous call with move=true that returned done: false."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      try {
+        if (accounts.length < 2) throw new Error("Balancing needs a second linked account to move files to. Reconnect Offload and add one.");
+        const start = Date.now();
+        let st: BalanceState;
+        if (args.continue_token) st = unpackCursor<BalanceState>(args.continue_token, "balance");
+        else {
+          const settings = await readSettings(main);
+          const plan = await planBalance(accounts, settings, 15_000);
+          const planView = {
+            needed: plan.needed,
+            main_percent: plan.main_percent,
+            keep_below_percent: plan.keep_below,
+            main_percent_after: plan.main_percent_after,
+            files: plan.files,
+            total: plan.total,
+            by_account: plan.by_account.map(({ bytes, ...a }) => a),
+            settings_on: settings.on,
+            mode: settings.mode,
+          };
+          if (!args.move || !plan.needed) {
+            return text({
+              message: plan.message + (settings.on ? "" : " (Auto-balancing is switched off; this is what it would do with the current settings.)"),
+              ...planView,
+              moves: plan.moves.slice(0, 50).map((m) => ({ name: m.name, size: m.size, to: m.to })),
+              ...(plan.moves.length > 50 ? { more_moves: plan.moves.length - 50 } : {}),
+              ...(plan.needed ? { next: "If the person agrees (or the settings' mode is auto in the daily check), call balance_accounts with move=true." } : {}),
+            });
+          }
+          st = startBalance(plan);
+        }
+        const res = await runBalance(accounts, st, { budgetMs: Math.max(5_000, BALANCE_BUDGET_MS - (Date.now() - start)) });
+        const { state, ...rest } = res;
+        return text(state ? { ...rest, continue_token: packCursor(state) } : rest);
       } catch (e) {
         return failure(e);
       }
@@ -1096,6 +1225,13 @@ export function buildServer(accounts: Account[], site?: string): McpServer {
     "Find duplicates",
     "Find files stored more than once, in one account or across your accounts, and free the space the extra copies use.",
     "Use Offload to find duplicate files across all my linked Google accounts. Show me the biggest sets and which copy you'd keep, and ask me before removing anything."
+  );
+
+  starter(
+    "auto_balance",
+    "Auto-balance my accounts",
+    "Keep your main Google account under a limit, say 80%, by handing new files over to your other accounts, checked once a day.",
+    "Use Offload to set up auto-balancing for my main Google account. Show me my storage, suggest settings, and ask me before saving them. Then set up the daily check if you can."
   );
 
   starter(

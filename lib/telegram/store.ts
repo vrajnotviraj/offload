@@ -14,7 +14,9 @@ import { open, seal } from "@/lib/mcp/seal";
 
 export type ListedItem = { id: string; name: string; size: string; bytes: number; folder: boolean; acct: number };
 export type PendingMove = { nonce: string; ids: string[]; names: string[]; bytes: number; from: number; to: number };
-export type Chat = { accts: Account[]; last?: ListedItem[]; move?: PendingMove };
+/** A balance waiting for its Move button: which files go to which account. */
+export type PendingBalance = { nonce: string; moves: { id: string; to: string }[]; files: number; total: string };
+export type Chat = { accts: Account[]; last?: ListedItem[]; move?: PendingMove; bal?: PendingBalance };
 
 const dir = () => process.env.TELEGRAM_DATA_DIR || path.join(process.cwd(), ".data");
 const file = () => path.join(dir(), "telegram.json");
@@ -53,6 +55,17 @@ export async function saveChat(chatId: number, chat: Chat) {
   const all = await load();
   all[String(chatId)] = seal("tgchat", chat);
   await persist();
+}
+
+/** Every linked chat, for the daily auto-balance check. */
+export async function listChats(): Promise<[number, Chat][]> {
+  const all = await load();
+  const out: [number, Chat][] = [];
+  for (const id of Object.keys(all)) {
+    const c = open<Chat>("tgchat", all[id]);
+    if (c && Array.isArray(c.accts) && c.accts.length) out.push([Number(id), c]);
+  }
+  return out;
 }
 
 export async function deleteChat(chatId: number) {

@@ -320,6 +320,7 @@ export type TransferState = {
   cur: { id: string; pt: string | null; loose: boolean } | null;
   inbox: string | null; // receiver's "Transferred from <sender>" folder, once known
   u0?: number; // sender's storage use (bytes) when the job started, for the "should drop to" estimate
+  kp?: boolean; // keep in place: picked items stay in the sender's folders instead of going to "Transferred from <sender>"
   lim?: number | null; // sender's storage limit
   n: { moved: number; bytes: number; already: number; notOwned: number; failed: number; folders: number };
   errors: { id: string; name: string; detail: string }[];
@@ -333,6 +334,7 @@ export type TransferResult = {
   moved_so_far: number;
   folders_moved_so_far: number;
   space_freed_so_far: string;
+  freed_bytes_so_far: number;
   already_in_receiving_account: number;
   skipped_owned_by_someone_else: number;
   failed: number;
@@ -356,6 +358,8 @@ export async function transfer(
     to?: Account;
     state?: TransferState;
     budgetMs: number;
+    /** Leave picked items in the sender's folders (auto-balancing): only ownership, and so the storage, changes. */
+    keepInPlace?: boolean;
     /** Called with a progress snapshot as items move (at most a few times a second). */
     onProgress?: (r: TransferResult) => void;
   }
@@ -379,6 +383,7 @@ export async function transfer(
       inbox: null,
       n: { moved: 0, bytes: 0, already: 0, notOwned: 0, failed: 0, folders: 0 },
       errors: [],
+      ...(opts.keepInPlace ? { kp: true } : {}),
     };
     try {
       const q = (await drive(opts.from, "GET", "about", { fields: "storageQuota" })).storageQuota || {};
@@ -427,7 +432,7 @@ export async function transfer(
         await handOver(sender, receiver, f);
         try {
           // Only picked items (and loose ones) need filing and a label; files inside a moved folder stay put.
-          if (root) await settle(receiver, f, root, inbox, sender.e);
+          if (root) await settle(receiver, f, root, inbox, sender.e, !!state.kp);
         } catch (e) {
           // Ownership has moved, so it counts as moved; just say what's off.
           if (state.errors.length < 25) state.errors.push({ id: f.id, name: f.name, detail: `Moved, but couldn't tag or file it: ${errMsg(e)}` });
@@ -543,6 +548,7 @@ export async function transfer(
     moved_so_far: state.n.moved,
     folders_moved_so_far: state.n.folders,
     space_freed_so_far: human(state.n.bytes),
+    freed_bytes_so_far: state.n.bytes,
     already_in_receiving_account: state.n.already,
     skipped_owned_by_someone_else: state.n.notOwned,
     failed: state.n.failed,
@@ -613,10 +619,10 @@ async function handOver(sender: Account, receiver: Account, f: DriveFile) {
  * receiver can't see, file it into "Transferred from <sender>" (created only if it doesn't exist). One PATCH does both.
  * Items inside a folder that came over too stay where they are, keeping the structure.
  */
-async function settle(receiver: Account, f: DriveFile, root: boolean, inbox: () => Promise<string>, from: string) {
+async function settle(receiver: Account, f: DriveFile, root: boolean, inbox: () => Promise<string>, from: string, keepInPlace = false) {
   const tag = { appProperties: { offloadedFrom: from, offloadedAt: new Date().toISOString() } };
   const parents = f.parents || [];
-  const fileIt = root && !(parents.length && (await canSee(receiver, parents[0])));
+  const fileIt = root && !keepInPlace && !(parents.length && (await canSee(receiver, parents[0])));
   if (!fileIt) {
     await drive(receiver, "PATCH", `files/${f.id}`, { fields: "id" }, tag);
     return;

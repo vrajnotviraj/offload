@@ -1,0 +1,3 @@
+{
+  "crons": [{ "path": "/api/telegram/balance", "schedule": "30 3 * * *" }]
+}

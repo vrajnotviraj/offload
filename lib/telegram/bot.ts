@@ -4,7 +4,8 @@ import { findFiles, human, storage, transfer, type FindOpts, type TransferResult
 import { revokeGoogle } from "@/lib/mcp/google"; // importing it also registers the server-side Google token source
 import { answerCallback, edit, escHtml as h, send, typing, type Keyboard } from "./api";
 import { linkUrl } from "./link";
-import { deleteChat, getChat, saveChat, type Chat, type ListedItem } from "./store";
+import { deleteChat, getChat, listChats, saveChat, type Chat, type ListedItem } from "./store";
+import { describeSettings, planBalance, readSettings, runBalance, saveSettings, startBalance, type BalancePlan, type BalanceSettings } from "@/lib/drive/balance";
 
 /**
  * The Offload Telegram bot: plain commands, no AI. It uses the same Drive engine as the web app and the MCP connector.
@@ -14,6 +15,8 @@ import { deleteChat, getChat, saveChat, type Chat, type ListedItem } from "./sto
  *   /big [kind] [n]    biggest files, in the fullest account or account n
  *   /find <words>      files and folders by name, in every account
  *   /move 1 3 5-8 [to n]  move files from the last list to another account, after a Confirm button
+ *   /balance           what auto-balancing would move now, with a Move button
+ *   /autobalance …     show or change the auto-balance settings (shared with the web app and the connector)
  *   /unlink            forget the accounts
  */
 
@@ -34,6 +37,8 @@ const HELP =
   "/find holiday – files and folders named holiday, in every account\n" +
   "/move 1 3 5-8 – move those items from the last list to your other account\n" +
   "/move 1 2 to 3 – …to account 3, when you've linked more than two\n" +
+  "/balance – what auto-balancing would move from your main account now\n" +
+  "/autobalance on 80 – keep your main account under 80%, checked daily (also: off, auto, ask, new, any, media, all)\n" +
   "/link – link your Google accounts again\n" +
   "/unlink – forget your accounts\n\n" +
   "Moving hands over ownership, so the space is freed in the account the files leave. Nothing is deleted, and a move can be undone by moving the files back.";
@@ -87,6 +92,10 @@ async function route(chatId: number, cmd: string, args: string, site: string) {
       return findCmd(chatId, chat, args);
     case "/move":
       return moveCmd(chatId, chat, args);
+    case "/balance":
+      return balanceCmd(chatId, chat);
+    case "/autobalance":
+      return autoBalanceCmd(chatId, chat, args);
     case "/unlink":
       await deleteChat(chatId);
       await Promise.all(chat.accts.map((a) => revokeGoogle(a.r)));
@@ -246,6 +255,7 @@ async function onCallback(cb: Callback) {
   const messageId = cb.message?.message_id;
   if (!chatId || !messageId || !cb.data) return answerCallback(cb.id);
   const [action, nonce] = cb.data.split(":");
+  if (action === "bl" || action === "bn") return onBalanceCallback(cb.id, chatId, messageId, action, nonce);
   const chat = await getChat(chatId);
   const move = chat?.move;
   if (!chat || !move || move.nonce !== nonce) {
@@ -286,4 +296,134 @@ async function runMove(chatId: number, messageId: number, accts: Account[], ids:
   const errs = res.errors.slice(0, 5).map((x) => `• ${h(x.name)}: ${h(x.detail)}`);
   const unfinished = !res.done ? "\n\nIt's a big job and isn't finished yet. Send the same /move again to carry on." : "";
   await edit(chatId, messageId, `${res.done ? "✅" : "⏸"} ${h(res.message)}${errs.length ? `\n\n${errs.join("\n")}` : ""}${unfinished}`);
+}
+
+/* ------------------------------ Auto-balancing ------------------------------ */
+
+const BALANCE_BUDGET_MS = 60_000;
+
+/** The plan as a message, with Move and Not now buttons. The plan is kept in the chat until a button is pressed. */
+async function offerBalance(chatId: number, chat: Chat, plan: BalancePlan, intro = "") {
+  chat.bal = {
+    nonce: randomBytes(6).toString("base64url"),
+    moves: plan.moves.map((m) => ({ id: m.id, to: m.to })),
+    files: plan.files,
+    total: plan.total,
+  };
+  await saveChat(chatId, chat);
+  const names = plan.moves.slice(0, 8).map((m) => `• ${h(m.name)} (${m.size}) → ${h(m.to)}`);
+  if (plan.moves.length > 8) names.push(`• …and ${plan.moves.length - 8} more`);
+  await send(
+    chatId,
+    `${intro}${h(plan.message)}\n\n${names.join("\n")}`,
+    [[{ text: `✅ Move ${plan.files} file${plan.files === 1 ? "" : "s"}`, callback_data: `bl:${chat.bal.nonce}` }, { text: "Not now", callback_data: `bn:${chat.bal.nonce}` }]]
+  );
+}
+
+async function balanceCmd(chatId: number, chat: Chat) {
+  if (chat.accts.length < 2) throw new Error("Auto-balancing needs a second account to move files to. Send /link to add one.");
+  const settings = await readSettings(chat.accts[0]);
+  const plan = await planBalance(chat.accts, settings);
+  const off = settings.on ? "" : "\n\n<i>Auto-balancing is off, so I won't check daily. Turn it on with /autobalance on.</i>";
+  if (!plan.needed) return void (await send(chatId, `${h(plan.message)}${off}`));
+  await offerBalance(chatId, chat, plan);
+  if (off) await send(chatId, off.trim());
+}
+
+/** /autobalance [on|off] [NN%] [auto|ask] [new|any] [media|all] */
+async function autoBalanceCmd(chatId: number, chat: Chat, args: string) {
+  if (chat.accts.length < 2) throw new Error("Auto-balancing needs a second account to move files to. Send /link to add one.");
+  const main = chat.accts[0];
+  const words = args.toLowerCase().split(/\s+/).filter(Boolean);
+  const change: Partial<BalanceSettings> = {};
+  for (const w of words) {
+    if (w === "on" || w === "off") change.on = w === "on";
+    else if (w === "auto" || w === "ask") change.mode = w;
+    else if (w === "new" || w === "any") change.what = w;
+    else if (w === "media" || w === "photos" || w === "all") change.kinds = w === "all" ? "all" : "media";
+    else if (/^\d{2}%?$/.test(w)) change.keepBelow = Number(w.replace("%", ""));
+    else throw new Error(`I don't know "${w}". Try /autobalance on 80, /autobalance auto, or /autobalance off.`);
+  }
+  const s = words.length ? await saveSettings(main, change) : await readSettings(main);
+  const how =
+    "\n\nChange it with /autobalance followed by: <b>on</b>/<b>off</b>, a limit like <b>80</b>, <b>ask</b> (I ask first) or <b>auto</b> (I move and tell you), " +
+    "<b>new</b> (only files added after turning it on) or <b>any</b> (untouched longest first), <b>media</b> or <b>all</b>. More options in Settings in the web app.";
+  const daily = s.on ? `\n\nI check every day${s.mode === "auto" ? " and move files when it's over" : " and ask you when it's over"}. Send /balance to check now.` : "";
+  await send(chatId, `${words.length ? "✅ Saved. " : ""}${h(describeSettings(s, main.e))}${daily}${how}`);
+}
+
+async function onBalanceCallback(cbId: string, chatId: number, messageId: number, action: string, nonce: string) {
+  const chat = await getChat(chatId);
+  const bal = chat?.bal;
+  if (!chat || !bal || bal.nonce !== nonce) {
+    await answerCallback(cbId, "This one has expired. Send /balance to check again.");
+    await edit(chatId, messageId, "This balance has expired. Send /balance to check again.").catch(() => {});
+    return;
+  }
+  delete chat.bal;
+  await saveChat(chatId, chat);
+  if (action === "bn") {
+    await answerCallback(cbId, "OK");
+    await edit(chatId, messageId, "Not now: nothing was moved. Send /balance whenever you want to check again.");
+    return;
+  }
+  await answerCallback(cbId, "Moving…");
+  await edit(chatId, messageId, `Balancing: moving ${bal.files} file${bal.files === 1 ? "" : "s"} (${bal.total})…`);
+  await moveBalance(chatId, messageId, chat, startBalance({ moves: bal.moves.map((m) => ({ ...m, name: "", bytes: 0, size: "" })) }));
+}
+
+async function moveBalance(chatId: number, messageId: number | null, chat: Chat, state: ReturnType<typeof startBalance>) {
+  let lastEdit = 0;
+  try {
+    const res = await runBalance(chat.accts, state, {
+      budgetMs: BALANCE_BUDGET_MS,
+      onProgress: (r) => {
+        if (!messageId || Date.now() - lastEdit < 4000) return;
+        lastEdit = Date.now();
+        edit(chatId, messageId, h(r.message)).catch(() => {});
+      },
+    });
+    const errs = res.errors.slice(0, 5).map((x) => `• ${h(x.name)}: ${h(x.detail)}`);
+    const more = res.done ? "" : "\n\nIt's a big one: I'll carry on with the rest at the next daily check, or send /balance.";
+    const text = `${res.done ? "✅" : "⏸"} ${h(res.message)}${errs.length ? `\n\n${errs.join("\n")}` : ""}${more}`;
+    if (messageId) await edit(chatId, messageId, text);
+    else await send(chatId, text);
+  } catch (e) {
+    const text = `⚠️ Balancing stopped: ${h(e instanceof Error ? e.message : String(e))}\n\nSend /balance to try again; files already moved stay moved.`;
+    if (messageId) await edit(chatId, messageId, text).catch(() => {});
+    else await send(chatId, text).catch(() => {});
+  }
+}
+
+/**
+ * The daily check, called by a scheduler (see app/api/telegram/balance). For every linked chat with auto-balancing
+ * on: if the main account is over its limit, moves files (mode auto) or sends the plan with a Move button (mode ask).
+ * Stops starting new chats after `budgetMs`; the rest are checked the next day.
+ */
+export async function dailyBalance(budgetMs = 180_000): Promise<{ chats: number; checked: number; offered: number; moved: number; errors: number }> {
+  const start = Date.now();
+  const out = { chats: 0, checked: 0, offered: 0, moved: 0, errors: 0 };
+  for (const [chatId, chat] of await listChats()) {
+    out.chats++;
+    if (chat.accts.length < 2 || Date.now() - start > budgetMs) continue;
+    try {
+      const settings = await readSettings(chat.accts[0]);
+      if (!settings.on) continue;
+      out.checked++;
+      const plan = await planBalance(chat.accts, settings);
+      if (!plan.needed) continue;
+      if (settings.mode === "auto") {
+        out.moved++;
+        await send(chatId, `⚖️ <b>Daily auto-balance</b>\n${h(plan.message)}`).catch(() => {});
+        await moveBalance(chatId, null, chat, startBalance(plan));
+      } else {
+        out.offered++;
+        await offerBalance(chatId, chat, plan, "⚖️ <b>Daily auto-balance</b>\n");
+      }
+    } catch (e) {
+      out.errors++;
+      console.error("daily balance failed for a chat", e instanceof Error ? e.message : e);
+    }
+  }
+  return out;
 }
