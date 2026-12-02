@@ -54,7 +54,7 @@ import { PhotoTagger } from "@/components/app/PhotoTagger";
 import { DupesTab } from "@/components/app/DupesTab";
 import { BalanceReview, BalanceSettingsForm } from "@/components/app/Balance";
 import { planBalance, readSettings, runBalance, startBalance, type BalancePlan, type BalanceRun, type BalanceSettings } from "@/lib/drive/balance";
-import { driveTrashUrl, removeDuplicates, type DupeRemoval, type RemoveResult } from "@/lib/drive/dupes";
+import { driveTrashUrl, removeDuplicates, type DupeRemoval, type RemoveResult, type DupeScan } from "@/lib/drive/dupes";
 
 const MAX_ACCOUNTS = 5;
 type Store = Awaited<ReturnType<typeof storage>>;
@@ -69,7 +69,8 @@ type Job =
   | { kind: "gmail"; email: string; result: TrashProgress | null; running: boolean; error: string }
   | { kind: "photos"; from: string; to: string; result: CopyProgress | null; running: boolean; error: string }
   | { kind: "dupes"; result: RemoveResult | null; running: boolean; error: string; expected: number }
-  | { kind: "balance"; result: BalanceRun | null; running: boolean; error: string; expected: number };
+  | { kind: "balance"; result: BalanceRun | null; running: boolean; error: string; expected: number }
+  | { kind: "scan"; result: DupeScan | null; running: boolean; error: string };
 /** A job in the activity panel: it runs in the background while the person carries on. */
 type JobRow = Job & { id: number };
 
@@ -84,6 +85,8 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
   const [toE, setToE] = useState("");
   const pickedByHand = useRef(false);
   const [tab, setTab] = useState<Tab>("folders");
+  const tabNow = useRef(tab);
+  tabNow.current = tab;
   const [sel, setSel] = useState<Map<string, Sel>>(new Map());
   const [jobs, setJobs] = useState<JobRow[]>([]);
   /** The job whose details window is open. */
@@ -91,6 +94,12 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
   /** Something finished in the background since the list on screen was loaded. */
   const [stale, setStale] = useState(false);
   const nextJob = useRef(1);
+  /** Duplicates keeps scanning while another tab is open, so it stays mounted once opened. */
+  const [dupesSeen, setDupesSeen] = useState(false);
+  const [dupesKey, setDupesKey] = useState(0);
+  /** Copies sent to the Trash from Duplicates: hidden from its list straight away. */
+  const [gone, setGone] = useState<Set<string>>(new Set());
+  const scanJob = useRef<(((p: Partial<Job>) => void) & { id: number }) | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [waitingFor, setWaitingFor] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -212,9 +221,25 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
   const startJob = (j: Job) => {
     const id = nextJob.current++;
     setJobs((js) => [...js, { ...j, id } as JobRow]);
-    return (patch: Partial<Job>) => setJobs((js) => js.map((x) => (x.id === id ? ({ ...x, ...patch } as JobRow) : x)));
+    return Object.assign((patch: Partial<Job>) => setJobs((js) => js.map((x) => (x.id === id ? ({ ...x, ...patch } as JobRow) : x))), { id });
   };
   const running = jobs.some((j) => j.running);
+
+  // The duplicate scan shows in the activity panel too, so it's clear it carries on while another tab is open.
+  const onScan = useCallback((phase: "start" | "progress" | "end", scan: DupeScan | null, error?: string) => {
+    if (phase === "start") {
+      scanJob.current = startJob({ kind: "scan", result: null, running: true, error: "" });
+      return;
+    }
+    const job = scanJob.current;
+    if (!job) return;
+    if (phase === "end" && !scan && !error) {
+      // Stopped before it found anything (or React started it twice): nothing worth listing.
+      setJobs((js) => js.filter((x) => x.id !== job.id));
+    } else job(phase === "end" ? { ...(scan ? { result: scan } : {}), running: false, error: error || "" } : { result: scan });
+    if (phase === "end") scanJob.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Leaving the page stops what's running, so ask first.
   useEffect(() => {
@@ -301,13 +326,18 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
 
   const runRemoveDupes = async (groups: DupeRemoval[]) => {
     setDupePlan(null);
+    setGone((g) => {
+      const n = new Set(g);
+      for (const x of groups) for (const r of x.remove) n.add(r.id);
+      return n;
+    });
     const base = { kind: "dupes" as const, expected: groups.reduce((n, g) => n + g.remove.length, 0) };
     const upd = startJob({ ...base, result: null, running: true, error: "" });
     try {
       const res = await removeDuplicates(accounts, groups, { onProgress: (r) => upd({ result: r }) });
       upd({ result: res, running: false });
       loadStorage(accounts.filter((a) => res.accounts.includes(a.e)));
-      setStale(true);
+      if (tabNow.current !== "dupes") setStale(true);
     } catch (e) {
       upd({ running: false, error: errText(e) });
     }
@@ -551,6 +581,7 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
                 onClick={() => {
                   setTab(k);
                   setStale(false);
+                  if (k === "dupes") setDupesSeen(true);
                 }}
               >
                 {label}
@@ -565,7 +596,10 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
                 <button
                   className="oa-link"
                   onClick={() => {
-                    setReload((n) => n + 1);
+                    if (tab === "dupes") {
+                      setDupesKey((n) => n + 1);
+                      setGone(new Set());
+                    } else setReload((n) => n + 1);
                     setStale(false);
                   }}
                 >
@@ -576,8 +610,17 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
             {from && tab === "folders" && <FoldersTab key={from.e + reload} acct={from} sel={sel} toggle={toggle} setSize={setSize} />}
             {from && tab === "large" && <FilesTab key={from.e + reload} acct={from} sel={sel} toggle={toggle} mode="large" />}
             {from && tab === "media" && <FilesTab key={from.e + reload} acct={from} sel={sel} toggle={toggle} mode="media" />}
-            {tab === "dupes" && (
-              <DupesTab key={reload} accounts={accounts} roomOrder={roomOrder} onRemove={(groups, copies, bytes) => setDupePlan({ groups, copies, bytes })} />
+            {(tab === "dupes" || dupesSeen) && (
+              <div hidden={tab !== "dupes"}>
+                <DupesTab
+                  key={dupesKey}
+                  accounts={accounts}
+                  roomOrder={roomOrder}
+                  gone={gone}
+                  onRemove={(groups, copies, bytes) => setDupePlan({ groups, copies, bytes })}
+                  onScan={onScan}
+                />
+              </div>
             )}
             {tab === "waiting" && <WaitingTab key={reload} accounts={accounts} onAccept={runAccept} />}
             {tab === "gmail" && <GmailTab accounts={accounts} initial={fromE} stor={stor} reloadKey={reload} onTrash={runTrash} />}
@@ -710,6 +753,7 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
 
       <JobsPanel
         jobs={jobs}
+        gone={gone}
         onOpen={setOpenJob}
         onDismiss={(ids) => setJobs((js) => js.filter((j) => !ids.includes(j.id)))}
       />
@@ -737,7 +781,7 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
           {shown.kind === "gmail" && <TrashFlight p={shown.result} running={shown.running} />}
           {!(shown.kind === "gmail" && shown.running) && (
             <p className={shown.kind === "gmail" ? "oa-fine" : "oa-msg"} aria-live="polite">
-              {shown.result?.message || (shown.running ? "Getting started…" : "")}
+              {jobMessage(shown, gone) || (shown.running ? "Getting started…" : "")}
             </p>
           )}
           {shown.error && <p className="oa-note bad">{shown.error}</p>}
@@ -763,6 +807,19 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
               <button className="btn btn-main" onClick={() => setOpenJob(null)}>
                 Keep working
               </button>
+              {shown.kind === "scan" && (
+                <button
+                  className="btn btn-quiet"
+                  onClick={() => {
+                    setTab("dupes");
+                    setDupesSeen(true);
+                    setStale(false);
+                    setOpenJob(null);
+                  }}
+                >
+                  Show the duplicates
+                </button>
+              )}
               <p className="oa-fine">It carries on in the background; keep this tab open until it finishes.</p>
             </div>
           ) : (
@@ -797,6 +854,19 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
                   Open Gmail&rsquo;s Trash
                 </a>
               )}
+              {shown.kind === "scan" && (
+                <button
+                  className="btn btn-quiet"
+                  onClick={() => {
+                    setTab("dupes");
+                    setDupesSeen(true);
+                    setStale(false);
+                    setOpenJob(null);
+                  }}
+                >
+                  Show the duplicates
+                </button>
+              )}
             </div>
           )}
         </Modal>
@@ -821,7 +891,33 @@ function jobTitle(j: Job): string {
       return "Removing extra copies";
     case "balance":
       return "Auto-balancing";
+    case "scan":
+      return "Finding duplicates";
   }
+}
+
+/**
+ * A job's one-line message. A duplicate scan's counts leave out copies already sent to the Trash since, so the
+ * panel doesn't keep saying 60 sets after 26 of them were cleaned up.
+ */
+function jobMessage(j: Job, gone: Set<string>): string {
+  if (j.kind !== "scan" || !j.result) return j.result?.message || "";
+  const scan = j.result;
+  if (!scan.groups.some((g) => g.files.some((f) => gone.has(f.id)))) return scan.message;
+  let sets = 0;
+  let copies = 0;
+  let bytes = 0;
+  for (const g of scan.groups) {
+    const left = g.files.filter((f) => !gone.has(f.id)).length;
+    if (left < 2) continue;
+    sets++;
+    copies += left - 1;
+    bytes += g.size_bytes * (left - 1);
+  }
+  const checked = `${scan.done ? "Checked" : "Checking"} ${count(scan.checked, "file")}${scan.done ? "" : " so far"}.`;
+  return sets
+    ? `${count(sets, "file is", "files are")} still stored more than once (${count(copies, "extra copy", "extra copies")}, ${human(bytes)}). ${checked}`
+    : `No duplicates left. ${checked}`;
 }
 
 /** How far along a job is, 0 to 1, when that's known. */
@@ -841,6 +937,8 @@ function jobProgress(j: Job): number | null {
       return f(j.result.trashed + j.result.skipped + j.result.failed, j.expected);
     case "balance":
       return f(j.result.moved + j.result.failed, j.expected);
+    case "scan":
+      return null;
   }
 }
 
@@ -848,7 +946,17 @@ function jobProgress(j: Job): number | null {
  * The activity panel: every job, running or finished, in a small box at the side, so the person can carry on
  * picking and starting other things meanwhile. Details opens the full window for one job.
  */
-function JobsPanel({ jobs, onOpen, onDismiss }: { jobs: JobRow[]; onOpen: (id: number) => void; onDismiss: (ids: number[]) => void }) {
+function JobsPanel({
+  jobs,
+  gone,
+  onOpen,
+  onDismiss,
+}: {
+  jobs: JobRow[];
+  gone: Set<string>;
+  onOpen: (id: number) => void;
+  onDismiss: (ids: number[]) => void;
+}) {
   const [folded, setFolded] = useState(false);
   if (!jobs.length) return null;
   const busy = jobs.filter((j) => j.running).length;
@@ -886,7 +994,7 @@ function JobsPanel({ jobs, onOpen, onDismiss }: { jobs: JobRow[]; onOpen: (id: n
                     </button>
                   )}
                 </div>
-                <p className="oa-job-msg">{j.error || j.result?.message || "Getting started…"}</p>
+                <p className="oa-job-msg">{j.error || jobMessage(j, gone) || "Getting started…"}</p>
                 {j.running && (
                   <div className={`oa-job-bar${pct === null ? " is-unknown" : ""}`} aria-hidden="true">
                     <i style={pct === null ? undefined : { width: `${Math.max(3, pct * 100)}%` }} />

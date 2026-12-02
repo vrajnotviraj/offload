@@ -13,18 +13,25 @@ const date = (iso: string) => (iso ? new Date(iso).toLocaleDateString("en-GB", {
 
 /**
  * Duplicates: files stored more than once, in one account or across the linked accounts, found by their content.
- * Scans every account as soon as the tab opens, biggest files first, and shows each set as soon as it's certain.
- * The person picks which copy to keep in each set (Offload suggests one) and sends the rest to the Trash.
+ * Scans every account as soon as the tab opens, biggest files first, and shows each set as soon as two copies are
+ * found, while the scan carries on (also while another tab is open: the app keeps this tab mounted). The person picks
+ * which copy to keep in each set (Offload suggests one) and sends the rest to the Trash, even before the scan ends.
  */
 export function DupesTab({
   accounts,
   roomOrder,
   onRemove,
+  gone,
+  onScan,
 }: {
   accounts: Account[];
   /** Account emails, most free space first: copies there are suggested for keeping. */
   roomOrder: string[];
   onRemove: (groups: DupeRemoval[], copies: number, bytes: number) => void;
+  /** Copies already sent to the Trash from here: left out of the list. */
+  gone: Set<string>;
+  /** The scan's progress, for the activity panel. */
+  onScan?: (phase: "start" | "progress" | "end", scan: DupeScan | null, error?: string) => void;
 }) {
   const [scan, setScan] = useState<DupeScan | null>(null);
   const [running, setRunning] = useState(true);
@@ -40,29 +47,91 @@ export function DupesTab({
   const listTop = useRef<HTMLDivElement>(null);
   const order = useRef(roomOrder);
   order.current = roomOrder;
+  const report = useRef(onScan);
+  report.current = onScan;
 
   useEffect(() => {
     // `live` belongs to this run only, so a scan that was stopped can't pick up again when the next one starts.
     let live = true;
     let halted = false;
+    let ended = false;
+    let last: DupeScan | null = null;
+    const end = (err = "") => {
+      if (ended) return;
+      ended = true;
+      report.current?.("end", last, err);
+    };
     stop.current = () => (halted = true);
     setScan(null);
     setRunning(true);
     setStopped(false);
     setError("");
-    findDuplicates(accounts, { roomOrder: order.current, alive: () => live && !halted, onProgress: (s) => live && setScan(s) })
-      .then((s) => live && setScan(s))
-      .catch((e) => live && setError(errText(e)))
+    report.current?.("start", null);
+    findDuplicates(accounts, {
+      roomOrder: order.current,
+      unsure: true,
+      alive: () => live && !halted,
+      onProgress: (s) => {
+        if (!live) return;
+        last = s;
+        setScan(s);
+        report.current?.("progress", s);
+      },
+    })
+      .then((s) => {
+        last = s;
+        if (live) setScan(s);
+        end();
+      })
+      .catch((e) => {
+        if (live) setError(errText(e));
+        end(errText(e));
+      })
       .finally(() => live && setRunning(false));
     return () => {
       live = false;
+      end();
     };
   }, [accounts, run]);
 
-  const groups = useMemo(() => {
-    const all = scan?.groups || [];
-    return view === "across" ? all.filter((g) => g.across_accounts) : view === "within" ? all.filter((g) => !g.across_accounts) : all;
-  }, [scan, view]);
+  // The scan's sets without the copies already sent to the Trash; a set left with one copy is done.
+  const all = useMemo(() => {
+    const out: DupeGroup[] = [];
+    for (const g of scan?.groups || []) {
+      const files = g.files.filter((f) => !gone.has(f.id));
+      if (files.length < 2) continue;
+      if (files.length === g.files.length) {
+        out.push(g);
+        continue;
+      }
+      const frees = g.size_bytes * (files.length - 1);
+      out.push({
+        ...g,
+        files,
+        copies: files.length,
+        frees: human(frees),
+        frees_bytes: frees,
+        across_accounts: new Set(files.map((f) => f.account)).size > 1,
+        keep: files.some((f) => f.id === g.keep) ? g.keep : files[0].id,
+      });
+    }
+    return out.sort((a, b) => b.frees_bytes - a.frees_bytes || a.name.localeCompare(b.name));
+  }, [scan, gone]);
+  const total = useMemo(() => {
+    const per = new Map<string, number>();
+    let copies = 0;
+    let bytes = 0;
+    for (const g of all) {
+      copies += g.copies - 1;
+      bytes += g.frees_bytes;
+      for (const f of g.files) if (f.id !== g.keep) per.set(f.account, (per.get(f.account) || 0) + f.size_bytes);
+    }
+    return { copies, bytes, per: [...per] };
+  }, [all]);
+  const groups = useMemo(
+    () => (view === "across" ? all.filter((g) => g.across_accounts) : view === "within" ? all.filter((g) => !g.across_accounts) : all),
+    [all, view]
+  );
   const pages = Math.max(1, Math.ceil(groups.length / PAGE));
   const cur = Math.min(page, pages - 1);
   const visible = groups.slice(cur * PAGE, (cur + 1) * PAGE);
@@ -87,8 +156,8 @@ export function DupesTab({
   const chosen = groups.filter((g) => !off.has(g.key));
   const chosenCopies = chosen.reduce((n, g) => n + g.copies - 1, 0);
   const chosenBytes = chosen.reduce((n, g) => n + g.frees_bytes, 0);
-  const across = scan?.groups.filter((g) => g.across_accounts).length || 0;
-  const within = (scan?.groups.length || 0) - across;
+  const across = all.filter((g) => g.across_accounts).length;
+  const within = all.length - across;
 
   const toggle = (k: string) =>
     setOff((s) => {
@@ -119,19 +188,17 @@ export function DupesTab({
 
       <div className="dp-sum" aria-live="polite">
         <div>
-          <b>{scan ? human(scan.frees_bytes) : "…"}</b>
+          <b>{scan ? human(total.bytes) : "…"}</b>
           <span>
-            {scan && scan.sets
-              ? `in ${count(scan.extra_copies, "extra copy", "extra copies")} of ${count(scan.sets, "file")}`
+            {all.length
+              ? `in ${count(total.copies, "extra copy", "extra copies")} of ${count(all.length, "file")}${running ? " so far" : ""}`
               : running
                 ? "to free, looking…"
                 : "to free"}
           </span>
         </div>
-        {scan && scan.by_account.length > 0 && accounts.length > 1 && (
-          <p className="oa-fine">
-            Removing them frees {listing(scan.by_account.map((a) => `${a.frees} in ${a.account}`))}.
-          </p>
+        {total.per.length > 0 && accounts.length > 1 && (
+          <p className="oa-fine">Removing them frees {listing(total.per.map(([e, b]) => `${human(b)} in ${e}`))}.</p>
         )}
         <p className={running ? "oa-loading dp-status" : "oa-fine dp-status"}>
           {running
@@ -161,12 +228,12 @@ export function DupesTab({
 
       {error && <p className="oa-note bad">{error}</p>}
 
-      {scan && scan.sets > 0 && accounts.length > 1 && (
+      {all.length > 0 && accounts.length > 1 && (
         <div className="oa-filters">
           <div className="oa-seg" role="group" aria-label="Show">
             {(
               [
-                ["all", `All ${scan.sets}`],
+                ["all", `All ${all.length}`],
                 ["across", `Across accounts ${across}`],
                 ["within", `In one account ${within}`],
               ] as [View, string][]
@@ -187,7 +254,7 @@ export function DupesTab({
       )}
 
       {scan && !running && !error && groups.length === 0 && (
-        <p className="oa-empty">{scan.sets ? "None of these here." : "No duplicates. Every file is stored once."}</p>
+        <p className="oa-empty">{all.length ? "None of these here." : "No duplicates. Every file is stored once."}</p>
       )}
 
       <div ref={listTop} className="dp-anchor" />
@@ -222,6 +289,7 @@ export function DupesTab({
                   <span>
                     {g.copies} copies of {g.size}
                     {g.across_accounts ? " · across accounts" : ""}
+                    {g.sure ? "" : " · still checking for more copies"}
                   </span>
                 </span>
                 <span className="dp-frees">frees {g.frees}</span>
@@ -262,7 +330,7 @@ export function DupesTab({
       </ul>
       {groups.length > PAGE && <Pager page={cur} pages={pages} total={groups.length} onPage={goTo} />}
 
-      {!running && chosen.length > 0 && (
+      {chosen.length > 0 && (
         <div className="oa-bar" role="region" aria-label="Clean up">
           <p>
             <b>{count(chosenCopies, "extra copy", "extra copies")}</b> in {count(chosen.length, "set")}, {human(chosenBytes)}

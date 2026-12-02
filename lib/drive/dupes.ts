@@ -67,6 +67,8 @@ export type DupeGroup = {
   /** Suggested copy to keep: shared copies first, then the account with the most room, then the oldest. */
   keep: string;
   files: DupeFile[];
+  /** False while the scan is still running and another copy could turn up further down an account's list. */
+  sure: boolean;
 };
 
 export type DupeScan = {
@@ -98,7 +100,22 @@ export type DupeOpts = {
   onProgress?: (s: DupeScan) => void;
   /** Return false to stop (the web app's Stop button). */
   alive?: () => boolean;
+  /**
+   * Also report sets found so far that aren't certain yet (marked sure: false): two copies are already known, but a
+   * third could still turn up. The web app shows them straight away; the connector only reports certain sets.
+   */
+  unsure?: boolean;
 };
+
+/**
+ * Each account is listed as three streams at once (photos, videos, everything else), each biggest first, which is about
+ * three times quicker than one list. If Google won't take the "everything else" search, that stream lists everything.
+ */
+const STREAMS: { key: string; q: string }[] = [
+  { key: "img", q: " and mimeType contains 'image/'" },
+  { key: "vid", q: " and mimeType contains 'video/'" },
+  { key: "etc", q: " and not mimeType contains 'image/' and not mimeType contains 'video/'" },
+];
 
 const keyOf = (f: Raw) => `${f.md5Checksum}:${f.size}`;
 
@@ -108,29 +125,45 @@ export async function findDuplicates(accounts: Account[], o: DupeOpts = {}): Pro
   const start = Date.now();
   const inTime = () => (!o.budgetMs || Date.now() - start < o.budgetMs) && (!o.alive || o.alive());
   const byKey = new Map<string, DupeFile[]>();
-  // How far down each account's list has got (by size), and whether it's finished.
-  const low = new Map<string, number>(accounts.map((a) => [a.e, Infinity]));
+  const seenIds = new Set<string>();
+  // How far down each list (account × stream) has got, by size, and whether it's finished.
+  const lists = accounts.flatMap((a) => STREAMS.map((st) => ({ acct: a, st, id: `${a.e}|${st.key}` })));
+  const low = new Map<string, number>(lists.map((l) => [l.id, Infinity]));
   const finished = new Set<string>();
   let checked = 0;
 
   const frontier = () => {
     let f = 0;
-    for (const a of accounts) if (!finished.has(a.e)) f = Math.max(f, low.get(a.e)!);
+    for (const l of lists) if (!finished.has(l.id)) f = Math.max(f, low.get(l.id)!);
     return f;
   };
-  const report = (done: boolean) => summarise(byKey, done ? 0 : frontier(), done, checked, minBytes, o.roomOrder || accounts.map((a) => a.e));
+  const report = (done: boolean) =>
+    summarise(byKey, done ? 0 : frontier(), done, checked, minBytes, o.roomOrder || accounts.map((a) => a.e), !!o.unsure);
+  let lastReport = 0;
 
-  const scan = async (acct: Account) => {
+  const scan = async (l: (typeof lists)[number]) => {
+    const { acct } = l;
     let pageToken: string | undefined;
-    do {
+    let extra = l.st.q;
+    for (;;) {
       if (!inTime()) return;
-      const res: { files?: Raw[]; nextPageToken?: string } = await drive(acct, "GET", "files", {
-        q: `'me' in owners and trashed = false and mimeType != '${FOLDER_MIME}'`,
-        orderBy: "quotaBytesUsed desc",
-        pageSize: 1000,
-        pageToken,
-        fields: LIST_FIELDS,
-      });
+      let res: { files?: Raw[]; nextPageToken?: string };
+      try {
+        res = await drive(acct, "GET", "files", {
+          q: `'me' in owners and trashed = false and mimeType != '${FOLDER_MIME}'${extra}`,
+          orderBy: "quotaBytesUsed desc",
+          pageSize: 1000,
+          pageToken,
+          fields: LIST_FIELDS,
+        });
+      } catch (e) {
+        // Google didn't take the "everything else" search: list everything in this stream instead (seen files are skipped).
+        if (l.st.key === "etc" && extra && !pageToken && e instanceof DriveError && e.status === 400) {
+          extra = "";
+          continue;
+        }
+        throw e;
+      }
       let small = false;
       for (const f of res.files || []) {
         const used = Number(f.quotaBytesUsed || f.size || 0);
@@ -138,8 +171,10 @@ export async function findDuplicates(accounts: Account[], o: DupeOpts = {}): Pro
           small = true; // biggest first: everything after this is smaller too
           break;
         }
+        low.set(l.id, used);
+        if (seenIds.has(f.id)) continue;
+        seenIds.add(f.id);
         checked++;
-        low.set(acct.e, used);
         if (!f.md5Checksum || !f.size || Number(f.size) < minBytes) continue;
         const file: DupeFile = {
           id: f.id,
@@ -161,19 +196,32 @@ export async function findDuplicates(accounts: Account[], o: DupeOpts = {}): Pro
       }
       pageToken = small ? undefined : res.nextPageToken;
       if (!pageToken) {
-        finished.add(acct.e);
-        low.set(acct.e, 0);
+        finished.add(l.id);
+        low.set(l.id, 0);
       }
-      o.onProgress?.(report(false));
-    } while (pageToken);
+      // Several streams finish pages at nearly the same time: report at most about four times a second.
+      if (o.onProgress && Date.now() - lastReport > 250) {
+        lastReport = Date.now();
+        o.onProgress(report(false));
+      }
+      if (!pageToken) return;
+    }
   };
 
-  await Promise.all(accounts.map(scan));
-  return report(finished.size === accounts.length);
+  await Promise.all(lists.map(scan));
+  return report(finished.size === lists.length);
 }
 
 /** Groups with more than one copy, biggest saving first. Only groups bigger than `frontier` are certain. */
-function summarise(byKey: Map<string, DupeFile[]>, frontier: number, done: boolean, checked: number, minBytes: number, roomOrder: string[]): DupeScan {
+function summarise(
+  byKey: Map<string, DupeFile[]>,
+  frontier: number,
+  done: boolean,
+  checked: number,
+  minBytes: number,
+  roomOrder: string[],
+  unsure = false
+): DupeScan {
   const rank = (e: string) => {
     const i = roomOrder.indexOf(e);
     return i < 0 ? roomOrder.length : i;
@@ -182,7 +230,8 @@ function summarise(byKey: Map<string, DupeFile[]>, frontier: number, done: boole
   for (const [key, files] of byKey) {
     if (files.length < 2) continue;
     const size = files[0].size_bytes;
-    if (!done && size <= frontier) continue; // another account may still have a copy further down its list
+    const sure = done || size > frontier; // below the frontier, another copy may still turn up further down a list
+    if (!sure && !unsure) continue;
     const sorted = [...files].sort(
       (a, b) => Number(b.shared) - Number(a.shared) || rank(a.account) - rank(b.account) || a.created.localeCompare(b.created)
     );
@@ -198,6 +247,7 @@ function summarise(byKey: Map<string, DupeFile[]>, frontier: number, done: boole
       across_accounts: new Set(files.map((f) => f.account)).size > 1,
       keep: sorted[0].id,
       files: sorted,
+      sure,
     });
   }
   groups.sort((a, b) => b.frees_bytes - a.frees_bytes || a.name.localeCompare(b.name));
