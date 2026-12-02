@@ -671,3 +671,29 @@ details p { margin:0 0 20px; color:var(--ink-2); max-width:70ch; animation:faq-i
 .tg-block .ai-head.is-in .tg-logo svg { animation:tg-fly .9s cubic-bezier(.2,.9,.3,1.2) backwards, tg-float 4s 1s ease-in-out infinite; }
 @keyframes tg-fly { from { translate:-60px 30px; rotate:25deg; opacity:0; scale:.6; } }
 @media (max-width:900px) { .tg-block { grid-template-columns:1fr; gap:28px; } }
+
+/* Home page: Duplicates section and its try-it card */
+.dupes-block { grid-template-columns:1.02fr 1fr; }
+.dupes-block h2 { margin-bottom:16px; }
+.dupes-block .lede { margin:0 0 26px; }
+.clink-row { display:flex; gap:20px; flex-wrap:wrap; margin:24px 0 0; }
+.clink-row .clink { margin-top:0; }
+.dd-sets { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.dd-sets > li { background:#fff; border:1px solid var(--hair); border-radius:14px; padding:8px 10px; transition:opacity .15s; }
+.dd-sets > li.is-off { opacity:.5; }
+.dd-head { display:flex; align-items:center; gap:10px; }
+.dd-sw { flex:none; width:34px; height:34px; border-radius:8px; }
+.dd-copies { list-style:none; margin:6px 0 0 44px; padding:0; display:grid; gap:2px; }
+.dd-copies li { display:flex; align-items:center; gap:10px; padding:3px 8px; border-radius:8px; font-size:13px; color:var(--ink-2); }
+.dd-copies li.is-keep { background:var(--slate-soft); color:var(--ink); }
+.dd-copies label { display:inline-flex; align-items:center; gap:6px; width:64px; cursor:pointer; }
+.dd-copies input { accent-color:var(--ink); margin:0; }
+.dd-verb { font-family:var(--mono); font-size:11px; letter-spacing:.05em; text-transform:uppercase; }
+.dd-copies li.is-keep .dd-verb { font-weight:700; }
+.dd-acct { font-family:var(--mono); font-size:12px; background:var(--slate-soft); border-radius:999px; padding:1px 8px; }
+.dd-copies li.is-keep .dd-acct { background:#fff; }
+.dd-where { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (max-width:900px) {
+  .dupes-block { grid-template-columns:1fr; gap:28px; }
+  .dupes-block > .demo-lift { order:2; }
+}

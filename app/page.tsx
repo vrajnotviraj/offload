@@ -1,6 +1,7 @@
 import { Header, Footer } from "@/components/Chrome";
 import { HeroDemo } from "@/components/HeroDemo";
 import { GmailDemo } from "@/components/GmailDemo";
+import { DupesDemo } from "@/components/DupesDemo";
 import { SortShareDemo } from "@/components/SortShareDemo";
 import { CopyUrl } from "@/components/CopyUrl";
 import { ClaudeMark, OpenAIMark, TelegramMark, WorksWith } from "@/components/BrandMarks";
@@ -92,6 +93,11 @@ const FEATURES = [
     icon: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm4.5 6a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5ZM21 15l-5-5L5 19",
   },
   {
+    title: "Duplicates, across accounts",
+    body: "Find files stored more than once, in one account or across all of them, by what's inside, not their name. Keep one copy, trash the rest.",
+    icon: "M8 8h11v11H8zM5 16V5h11M11.5 13.5l2 2 3.5-4",
+  },
+  {
     title: "One inbox to accept",
     body: "The receiving account sees everything waiting for it and takes it all with a single click.",
     icon: "M4 13h4l2 3h4l2-3h4M5.5 5h13L21 13v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5l2.5-8Z",
@@ -158,16 +164,16 @@ export default function Home() {
           <section className="hero" aria-labelledby="hero-title">
             <HeroBackdrop />
             <div className="hero-copy">
-              <a className="news" href="#sort-share">
+              <a className="news" href="#duplicates">
                 <span className="news-tag">New</span>
-                Sort photos by person and share them with friends
+                Find duplicate files across all your Google accounts
                 <span aria-hidden="true">&rarr;</span>
               </a>
               <p className="kicker">Free AI-powered Google storage manager</p>
               <h1 id="hero-title">Move Google Drive files to your <mark>other account</mark></h1>
               <p className="lede">
                 Google storage full? Offload is a free, <span className="nowrap">AI-powered</span> storage manager for all your Google accounts. It bulk moves
-                your folders, large files and photos to another account you own and clears out Gmail in bulk, in the app or by
+                your folders, large files and photos to another account you own, finds files you&rsquo;ve stored twice, and clears out Gmail in bulk, in the app or by
                 asking ChatGPT or Claude. The space frees up as soon as the other account accepts. From the chat, it can also sort
                 your photos by person and share each folder with the right friend.
               </p>
@@ -284,6 +290,39 @@ export default function Home() {
             </div>
             <div data-reveal className="demo-lift">
               <GmailDemo />
+            </div>
+          </section>
+
+          <section id="duplicates" className="block gmail-block dupes-block" aria-labelledby="dupes-title">
+            <div data-reveal className="demo-lift">
+              <DupesDemo />
+            </div>
+            <div>
+              <p className="kicker">New: one check across all your accounts</p>
+              <h2 id="dupes-title">Find files you&rsquo;ve stored twice</h2>
+              <p className="lede">
+                The same trip video in both your accounts, a backup folder uploaded twice, a pile of &ldquo;Copy of&rdquo; files.
+                Each copy eats free storage. Google only ever looks at one account at a time; Offload checks all of them together
+                and finds every copy by what&rsquo;s inside it, whatever it&rsquo;s called.
+              </p>
+              <ul className="trust">
+                <li>
+                  <h3>Across all your accounts</h3>
+                  <p>Up to five Google accounts compared at once, biggest files first, so the copies that free the most show up in seconds.</p>
+                </li>
+                <li>
+                  <h3>Keeps the right copy</h3>
+                  <p>Shared copies first, then the account with the most room, then the original. Pick another with one tap.</p>
+                </li>
+                <li>
+                  <h3>Can&rsquo;t lose the last one</h3>
+                  <p>Extras go to Drive&rsquo;s Trash for 30 days, and only after Offload checks the copy you keep is still there, unchanged.</p>
+                </li>
+              </ul>
+              <p className="clink-row">
+                <a className="clink" href="/blog/find-duplicate-files-google-drive">How it works</a>
+                <a className="clink" href="/blog/find-duplicate-files-chatgpt-claude">Ask ChatGPT or Claude instead</a>
+              </p>
             </div>
           </section>
 

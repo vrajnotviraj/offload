@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { addToFolder, count, createFolder, describeFind, findFiles, folderIn, folderSize, human, listing, storage, transfer } from "@/lib/drive/engine";
 import type { SizeState, TransferState } from "@/lib/drive/engine";
+import { findDuplicates, nameFolders, removeDuplicates, driveTrashUrl, type RemoveResult } from "@/lib/drive/dupes";
 import { packCursor, unpackCursor } from "./cursor";
 import type { Account } from "./google";
 import { accessToken } from "./google"; // importing it also registers the server-side Google token source
@@ -36,6 +37,8 @@ import { MAX_SHARE_EMAILS, runShare, shareResult, startShare, type ShareState } 
 const TRANSFER_BUDGET_MS = 40_000;
 /** How long one photo_timeline or copy_google_photos call works before handing back a continue_token. */
 const PHOTOS_BUDGET_MS = 35_000;
+/** How long one find_duplicates call checks files, and one remove_duplicates call trashes them. */
+const DUPES_BUDGET_MS = 40_000;
 /** How long one share_drive_folder call spends sharing the files a folder's shortcuts point to. */
 const SHARE_BUDGET_MS = 35_000;
 
@@ -48,6 +51,7 @@ Getting started: when the person first brings Offload into a conversation withou
 4. Copy Google Photos to another account: pick photos and copy them over in original quality.
 5. Sort photos into albums or folders: pick photos, group them (by person, trip, place) and file each group into its own album or Drive folder.
 6. Watch for new events: a daily check that spots when Google Photos grows by 100 MB or more (a trip, a wedding, a party) and offers to send that event's photos to the people in them.
+7. Find duplicates: files stored more than once, in one account or across accounts, and the space removing the extra copies frees.
 Leave out options that don't fit (with one account, nothing can move between accounts), and lead with the one their storage points to (an account almost full → free up space). When they already asked for something specific, do that instead of listing options.
 
 Offload moves Google Drive files between the person's own Google accounts (2 to 5 of them, linked when the connector was added) by transferring ownership, which frees storage in the account they leave. The first linked account is their main account.
@@ -59,6 +63,8 @@ Finding things: call find_files without account to search every linked account a
 Moving: get_accounts → find_files / folder_size to pick what to move → confirm with the person, listing what will move, how much space it frees, and which account receives it → transfer_files. With more than two accounts, ask which account should receive the files unless the person said so; get_accounts shows which has the most room. If transfer_files returns done: false, call it again with only continue_token until done is true, and tell the person how far it's got.
 
 Only files the sending account owns can be moved; files owned by anyone else are skipped. Moved items keep their folder structure; loose ones land in "Transferred from <sender>" in the receiving account's My Drive. A transfer can be undone by moving the items back. Nothing is deleted.
+
+Duplicates: find_duplicates checks every linked account (biggest files first) for files stored more than once, by content, whatever they're called, and suggests which copy of each to keep (shared copies first, then the account with the most room, then the oldest). Show the sets as a short table (file, copies, where each copy is, which is kept, space freed), biggest saving first, then the total and what each account gets back. If it returns done: false, say which sizes it covered (complete_down_to) and offer to check smaller files with a higher min_size_mb or to use the web app. Before remove_duplicates, confirm with the person: list what goes to the Trash and what's kept, and let them change which copy is kept. remove_duplicates only moves copies to the Trash, never deletes for good, and checks first that the kept copy is still there with the same content. Space frees once Drive's Trash is emptied (Drive empties it after 30 days, or the person does it themselves): pass on the trash links.
 
 Folders: create_drive_folder makes an empty folder in any linked account's Drive (in My Drive, or inside parent_id) and returns its folder_id. add_to_drive_folder files things into a folder in the same account: how=move moves them there; how=shortcut leaves them where they are and adds a shortcut (no extra storage), which is how one file goes into several folders, since Drive keeps each file in one folder.
 
@@ -107,9 +113,9 @@ export function buildServer(accounts: Account[], site?: string): McpServer {
     {
       name: "offload",
       title: "Offload",
-      version: "1.7.0",
+      version: "1.8.0",
       description:
-        "Move Google Drive files between your Google accounts, see how much space each one has, browse your photos month by month and year by year, copy Google Photos to another account's Google Photos or Drive, sort them into new albums and folders, and share folders with people from your contacts.",
+        "Move Google Drive files between your Google accounts, see how much space each one has, find duplicate files across them, browse your photos month by month and year by year, copy Google Photos to another account's Google Photos or Drive, sort them into new albums and folders, and share folders with people from your contacts.",
       ...(site
         ? {
             websiteUrl: site,
@@ -353,6 +359,121 @@ export function buildServer(accounts: Account[], site?: string): McpServer {
         const prev = args.continue_token ? unpackCursor<TransferState>(args.continue_token, "transfer") : undefined;
         const { state, ...res } = await transfer(accounts, { ids: args.ids, from, to, state: prev, budgetMs: TRANSFER_BUDGET_MS });
         return text(state ? { ...res, continue_token: packCursor(state) } : res);
+      } catch (e) {
+        return failure(e);
+      }
+    }
+  );
+
+  /* ---------------------------- Duplicates ---------------------------- */
+
+  server.registerTool(
+    "find_duplicates",
+    {
+      title: "Find duplicate files",
+      description:
+        "Finds files stored more than once, by their content (not their name), within one account and across every linked account: " +
+        "the same photo, video or document uploaded twice, or kept in two accounts. Checks the biggest files first and returns sets " +
+        "biggest saving first, each with every copy (account, folder, date) and a suggested copy to keep, plus the space removing the " +
+        "extra copies would free in each account. Google Docs, Sheets and Slides aren't compared (Google gives them no checksum).",
+      inputSchema: {
+        account: emailArg("Only this account. Leave out to check every linked account, which also finds copies across accounts."),
+        min_size_mb: z.number().min(0).default(1).describe("Ignore files smaller than this, in MB. 0 = every file."),
+        across_accounts_only: z.boolean().default(false).describe("Only sets with copies in more than one account."),
+        limit: z.number().int().min(1).max(100).default(25).describe("Most sets to return, biggest saving first."),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      try {
+        const targets = args.account ? [find(args.account)] : accounts;
+        // Suggest keeping copies in the accounts with the most free space.
+        const room = await Promise.all(
+          targets.map(async (a) => ({ e: a.e, free: await storage(a).then((s) => s.bytes.free ?? Infinity, () => -1) }))
+        );
+        const roomOrder = room.sort((x, y) => y.free - x.free).map((x) => x.e);
+        const scan = await findDuplicates(targets, { minBytes: Math.round(args.min_size_mb * 1024 * 1024), budgetMs: DUPES_BUDGET_MS, roomOrder });
+        const sets = args.across_accounts_only ? scan.groups.filter((g) => g.across_accounts) : scan.groups;
+        const shown = sets.slice(0, args.limit);
+        await nameFolders(targets, shown.flatMap((g) => g.files), 8_000);
+        return text({
+          message: scan.message,
+          done: scan.done,
+          checked_files: scan.checked,
+          complete_down_to: scan.complete_down_to,
+          sets: scan.sets,
+          extra_copies: scan.extra_copies,
+          frees: scan.frees,
+          by_account: scan.by_account.map(({ frees_bytes, ...a }) => a),
+          ...(sets.length > shown.length ? { more_sets: sets.length - shown.length } : {}),
+          duplicates: shown.map((g) => ({
+            name: g.name,
+            size: g.size,
+            copies: g.copies,
+            frees: g.frees,
+            across_accounts: g.across_accounts,
+            suggested_keep: g.keep,
+            files: g.files.map((f) => ({
+              id: f.id,
+              name: f.name,
+              account: f.account,
+              ...(f.folder ? { folder: f.folder } : {}),
+              created: f.created.slice(0, 10),
+              ...(f.shared ? { shared_with_others: true } : {}),
+              link: f.link,
+            })),
+          })),
+          note: scan.done
+            ? "Pass each set to remove_duplicates as keep (one copy) and remove (the rest), after the person agrees."
+            : `Not every file was checked in time: every file over ${scan.complete_down_to} was. Call again with a higher min_size_mb, or use the web app's Duplicates tab for a full check.`,
+        });
+      } catch (e) {
+        return failure(e);
+      }
+    }
+  );
+
+  server.registerTool(
+    "remove_duplicates",
+    {
+      title: "Move extra copies to the Trash",
+      description:
+        "Moves the extra copies of duplicate files (from find_duplicates) to Drive's Trash, keeping one copy of each. For every set, " +
+        "it first checks that the kept copy still exists with the same content, and skips any copy that changed since. Never deletes " +
+        "for good: Drive keeps the Trash for 30 days, and the space frees once it's emptied. Confirm with the person first. " +
+        "While done is false, call again with only continue_token.",
+      inputSchema: {
+        sets: z
+          .array(
+            z.object({
+              keep: z.object({ id: z.string(), account: z.string() }).describe("The copy to keep."),
+              remove: z.array(z.object({ id: z.string(), account: z.string() })).min(1).describe("The copies to move to the Trash."),
+            })
+          )
+          .max(200)
+          .optional()
+          .describe("One entry per duplicate set. Not needed with continue_token."),
+        continue_token: z.string().optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      try {
+        let prev: RemoveResult | undefined;
+        if (args.continue_token) prev = unpackCursor<RemoveResult & { k: string }>(args.continue_token, "dupes");
+        else if (!args.sets?.length) throw new Error("Pass sets (from find_duplicates), or continue_token.");
+        for (const g of args.sets || []) {
+          find(g.keep.account);
+          g.remove.forEach((r) => find(r.account));
+          if (g.remove.some((r) => r.id === g.keep.id)) throw new Error(`A set lists ${g.keep.id} as both kept and removed. Keep one copy of every file.`);
+        }
+        const res = await removeDuplicates(accounts, args.sets || [], { budgetMs: DUPES_BUDGET_MS, prev });
+        const { remaining, ...rest } = res;
+        return text({
+          ...rest,
+          trash: res.accounts.map((e) => ({ account: e, link: driveTrashUrl(e) })),
+          ...(res.done ? {} : { continue_token: packCursor({ ...res, k: "dupes" }) }),
+        });
       } catch (e) {
         return failure(e);
       }
@@ -968,6 +1089,13 @@ export function buildServer(accounts: Account[], site?: string): McpServer {
     "Sort photos into albums or folders",
     "Pick photos, group them by person, trip or place, and file each group into its own album or Drive folder.",
     "Use Offload to sort photos from my Google Photos into albums (or Drive folders) by group, for example one per person. Start the picker, then show me the groups you see before making anything."
+  );
+
+  starter(
+    "find_duplicates",
+    "Find duplicates",
+    "Find files stored more than once, in one account or across your accounts, and free the space the extra copies use.",
+    "Use Offload to find duplicate files across all my linked Google accounts. Show me the biggest sets and which copy you'd keep, and ask me before removing anything."
   );
 
   starter(

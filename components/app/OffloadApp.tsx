@@ -51,17 +51,22 @@ import { Mark } from "@/components/Logo";
 import { TrashFlight } from "@/components/app/TrashFlight";
 import { PeopleSorter } from "@/components/app/PeopleSorter";
 import { PhotoTagger } from "@/components/app/PhotoTagger";
+import { DupesTab } from "@/components/app/DupesTab";
+import { driveTrashUrl, removeDuplicates, type DupeRemoval, type RemoveResult } from "@/lib/drive/dupes";
 
 const MAX_ACCOUNTS = 5;
 type Store = Awaited<ReturnType<typeof storage>>;
-type Tab = "folders" | "large" | "media" | "waiting" | "gmail" | "photos";
+type Tab = "folders" | "large" | "media" | "dupes" | "waiting" | "gmail" | "photos";
+/** Tabs that work on every account at once, with no "move from … to …". */
+const ALL_ACCOUNTS: Tab[] = ["gmail", "dupes"];
 /** files: how many files it holds (1 for a file; a folder's count once added up), for the progress bar. */
 type Sel = { id: string; name: string; folder: boolean; bytes: number | null; files: number | null };
 type Job =
   | { kind: "transfer"; from: string; to: string; result: TransferResult | null; running: boolean; error: string; started: number; expected: number | null }
   | { kind: "accept"; to: string; result: AcceptResult | null; running: boolean; error: string }
   | { kind: "gmail"; email: string; result: TrashProgress | null; running: boolean; error: string }
-  | { kind: "photos"; from: string; to: string; result: CopyProgress | null; running: boolean; error: string };
+  | { kind: "photos"; from: string; to: string; result: CopyProgress | null; running: boolean; error: string }
+  | { kind: "dupes"; result: RemoveResult | null; running: boolean; error: string };
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const date = (iso: string) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -81,6 +86,7 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [sortingPeople, setSortingPeople] = useState(false);
+  const [dupePlan, setDupePlan] = useState<{ groups: DupeRemoval[]; copies: number; bytes: number } | null>(null);
   const [reload, setReload] = useState(0);
 
   const byEmail = useCallback((e: string) => accounts.find((a) => a.e === e), [accounts]);
@@ -256,6 +262,30 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
     }
   };
 
+  const runRemoveDupes = async (groups: DupeRemoval[]) => {
+    setDupePlan(null);
+    const base = { kind: "dupes" as const };
+    setJob({ ...base, result: null, running: true, error: "" });
+    try {
+      const res = await removeDuplicates(accounts, groups, { onProgress: (r) => setJob({ ...base, result: r, running: true, error: "" }) });
+      setJob({ ...base, result: res, running: false, error: "" });
+      loadStorage(accounts.filter((a) => res.accounts.includes(a.e)));
+      setReload((n) => n + 1);
+    } catch (e) {
+      setJob((j) => (j ? { ...j, running: false, error: errText(e) } : j));
+    }
+  };
+
+  // Accounts with the most free space first: in Duplicates, the copy there is the one suggested for keeping.
+  const roomOrder = accounts
+    .map((a, i) => {
+      const s = stor[a.e];
+      const free = s && s !== "loading" && !("error" in s) ? (s.bytes.free ?? Infinity) : -1;
+      return { e: a.e, free, i };
+    })
+    .sort((x, y) => y.free - x.free || x.i - y.i)
+    .map((x) => x.e);
+
   if (!ready) return <div className="oa" />;
 
   return (
@@ -320,7 +350,7 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
                 email={a.e}
                 main={i === 0}
                 st={stor[a.e]}
-                role={tab === "gmail" ? "" : a.e === fromE ? "from" : a.e === toE ? "to" : ""}
+                role={ALL_ACCOUNTS.includes(tab) ? "" : a.e === fromE ? "from" : a.e === toE ? "to" : ""}
                 verb={tab === "photos" ? "Copying" : "Moving"}
                 onRemove={() => removeAccount(a.e)}
               />
@@ -334,7 +364,7 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
             )}
           </section>
 
-          {accounts.length > 1 && tab !== "gmail" && (
+          {accounts.length > 1 && !ALL_ACCOUNTS.includes(tab) && (
             <section className="oa-route" aria-label="Where files go">
               <label>
                 <span>{tab === "photos" ? "Copy from" : "Move from"}</span>
@@ -387,6 +417,7 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
                 ["folders", "Folders"],
                 ["large", "Large files"],
                 ["media", "Photos & videos"],
+                ["dupes", "Duplicates"],
                 ["waiting", "Waiting to accept"],
                 ["gmail", "Gmail cleanup"],
                 ["photos", "Google Photos"],
@@ -402,6 +433,9 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
             {from && tab === "folders" && <FoldersTab key={from.e + reload} acct={from} sel={sel} toggle={toggle} setSize={setSize} />}
             {from && tab === "large" && <FilesTab key={from.e + reload} acct={from} sel={sel} toggle={toggle} mode="large" />}
             {from && tab === "media" && <FilesTab key={from.e + reload} acct={from} sel={sel} toggle={toggle} mode="media" />}
+            {tab === "dupes" && (
+              <DupesTab key={reload} accounts={accounts} roomOrder={roomOrder} onRemove={(groups, copies, bytes) => setDupePlan({ groups, copies, bytes })} />
+            )}
             {tab === "waiting" && <WaitingTab key={reload} accounts={accounts} onAccept={runAccept} />}
             {tab === "gmail" && <GmailTab accounts={accounts} initial={fromE} stor={stor} reloadKey={reload} onTrash={runTrash} />}
             {tab === "photos" && from && to && <PhotosTab key={from.e + to.e + reload} from={from} to={to} accounts={accounts} onCopy={runCopy} />}
@@ -449,6 +483,27 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
         </Modal>
       )}
 
+      {dupePlan && (
+        <Modal title="Move the extra copies to the Trash?" onClose={() => setDupePlan(null)}>
+          <p>
+            <b>{count(dupePlan.copies, "extra copy", "extra copies")}</b> ({human(dupePlan.bytes)}) of {count(dupePlan.groups.length, "file")} will
+            go to the Trash. The copy you chose to keep stays where it is, untouched.
+          </p>
+          <p className="oa-fine">
+            Before each one goes, Offload checks that the copy being kept is still there with the same content. Drive keeps the
+            Trash for 30 days, so anything can be restored; the space frees up once the Trash is emptied.
+          </p>
+          <div className="oa-actions">
+            <button className="btn btn-danger" onClick={() => runRemoveDupes(dupePlan.groups)}>
+              Yes, move {count(dupePlan.copies, "copy", "copies")} to Trash
+            </button>
+            <button className="btn btn-quiet" onClick={() => setDupePlan(null)}>
+              Cancel
+            </button>
+          </div>
+        </Modal>
+      )}
+
       {confirming && from && to && (
         <Modal title="Move these to your other account?" onClose={() => setConfirming(false)}>
           <p>
@@ -483,7 +538,7 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
             job.running
               ? job.kind === "transfer"
                 ? "Moving…"
-                : job.kind === "gmail"
+                : job.kind === "gmail" || job.kind === "dupes"
                   ? "Moving to Trash…"
                   : job.kind === "photos"
                     ? "Copying…"
@@ -536,6 +591,12 @@ export default function OffloadApp({ clientId }: { clientId: string }) {
                   Open {job.from}&rsquo;s Google Photos
                 </a>
               )}
+              {job.kind === "dupes" &&
+                job.result?.accounts.map((e) => (
+                  <a key={e} className="btn btn-quiet" href={driveTrashUrl(e)} target="_blank" rel="noreferrer">
+                    Open {job.result!.accounts.length > 1 ? `${e}'s` : "Drive's"} Trash
+                  </a>
+                ))}
               {job.kind === "gmail" && job.result && job.result.trashed > 0 && (
                 <a className="btn btn-quiet" href={gmailTrashUrl(job.email)} target="_blank" rel="noreferrer">
                   Open Gmail&rsquo;s Trash

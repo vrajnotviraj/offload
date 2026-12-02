@@ -1,0 +1,275 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Account } from "@/lib/drive/api";
+import { count, human, listing } from "@/lib/drive/engine";
+import { findDuplicates, nameFolders, type DupeGroup, type DupeRemoval, type DupeScan } from "@/lib/drive/dupes";
+
+type View = "all" | "across" | "within";
+const PAGE = 40;
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const date = (iso: string) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
+
+/**
+ * Duplicates: files stored more than once, in one account or across the linked accounts, found by their content.
+ * Scans every account as soon as the tab opens, biggest files first, and shows each set as soon as it's certain.
+ * The person picks which copy to keep in each set (Offload suggests one) and sends the rest to the Trash.
+ */
+export function DupesTab({
+  accounts,
+  roomOrder,
+  onRemove,
+}: {
+  accounts: Account[];
+  /** Account emails, most free space first: copies there are suggested for keeping. */
+  roomOrder: string[];
+  onRemove: (groups: DupeRemoval[], copies: number, bytes: number) => void;
+}) {
+  const [scan, setScan] = useState<DupeScan | null>(null);
+  const [running, setRunning] = useState(true);
+  const [stopped, setStopped] = useState(false);
+  const [error, setError] = useState("");
+  const [run, setRun] = useState(0);
+  const [view, setView] = useState<View>("all");
+  const [shown, setShown] = useState(PAGE);
+  const [keepPick, setKeepPick] = useState<Record<string, string>>({});
+  const [off, setOff] = useState<Set<string>>(new Set());
+  const [, named] = useState(0);
+  const stop = useRef<() => void>(() => {});
+  const order = useRef(roomOrder);
+  order.current = roomOrder;
+
+  useEffect(() => {
+    // `live` belongs to this run only, so a scan that was stopped can't pick up again when the next one starts.
+    let live = true;
+    let halted = false;
+    stop.current = () => (halted = true);
+    setScan(null);
+    setRunning(true);
+    setStopped(false);
+    setError("");
+    findDuplicates(accounts, { roomOrder: order.current, alive: () => live && !halted, onProgress: (s) => live && setScan(s) })
+      .then((s) => live && setScan(s))
+      .catch((e) => live && setError(errText(e)))
+      .finally(() => live && setRunning(false));
+    return () => {
+      live = false;
+    };
+  }, [accounts, run]);
+
+  const groups = useMemo(() => {
+    const all = scan?.groups || [];
+    return view === "across" ? all.filter((g) => g.across_accounts) : view === "within" ? all.filter((g) => !g.across_accounts) : all;
+  }, [scan, view]);
+  const visible = groups.slice(0, shown);
+
+  // Look up which folder each visible copy is in, so the person can tell the copies apart.
+  useEffect(() => {
+    const files = visible.flatMap((g) => g.files).filter((f) => f.folder === undefined);
+    if (!files.length) return;
+    let live = true;
+    nameFolders(accounts, files).then(() => live && named((n) => n + 1));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible.map((g) => g.key).join(), accounts]);
+
+  const keepOf = (g: DupeGroup) => keepPick[g.key] || g.keep;
+  const chosen = groups.filter((g) => !off.has(g.key));
+  const chosenCopies = chosen.reduce((n, g) => n + g.copies - 1, 0);
+  const chosenBytes = chosen.reduce((n, g) => n + g.frees_bytes, 0);
+  const across = scan?.groups.filter((g) => g.across_accounts).length || 0;
+  const within = (scan?.groups.length || 0) - across;
+
+  const toggle = (k: string) =>
+    setOff((s) => {
+      const n = new Set(s);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
+
+  const remove = () => {
+    const plan: DupeRemoval[] = chosen.map((g) => {
+      const keepId = keepOf(g);
+      const kept = g.files.find((f) => f.id === keepId)!;
+      return {
+        keep: { id: kept.id, account: kept.account },
+        remove: g.files.filter((f) => f.id !== keepId).map((f) => ({ id: f.id, account: f.account })),
+      };
+    });
+    onRemove(plan, chosenCopies, chosenBytes);
+  };
+
+  return (
+    <div className="dp">
+      <p className="oa-hint">
+        Finds files stored more than once{accounts.length > 1 ? ", in one account or across your accounts," : ""} by what&rsquo;s
+        inside them, whatever they&rsquo;re called. Pick the copy to keep in each set; the rest go to the Trash.
+      </p>
+
+      <div className="dp-sum" aria-live="polite">
+        <div>
+          <b>{scan ? human(scan.frees_bytes) : "…"}</b>
+          <span>
+            {scan && scan.sets
+              ? `in ${count(scan.extra_copies, "extra copy", "extra copies")} of ${count(scan.sets, "file")}`
+              : running
+                ? "to free, looking…"
+                : "to free"}
+          </span>
+        </div>
+        {scan && scan.by_account.length > 0 && accounts.length > 1 && (
+          <p className="oa-fine">
+            Removing them frees {listing(scan.by_account.map((a) => `${a.frees} in ${a.account}`))}.
+          </p>
+        )}
+        <p className={running ? "oa-loading dp-status" : "oa-fine dp-status"}>
+          {running
+            ? `Checked ${(scan?.checked || 0).toLocaleString("en-US")} files${scan && scan.complete_down_to_bytes ? `, every file over ${scan.complete_down_to} so far` : ""}, biggest first…`
+            : error
+              ? ""
+              : stopped
+                ? `Stopped after ${count(scan?.checked || 0, "file")}: every file over ${scan?.complete_down_to} is checked.`
+                : `Checked every file in ${accounts.length > 1 ? `all ${accounts.length} accounts` : accounts[0].e} (${count(scan?.checked || 0, "file")}).`}
+          {running ? (
+            <button
+              className="oa-link"
+              onClick={() => {
+                stop.current();
+                setStopped(true);
+              }}
+            >
+              Stop
+            </button>
+          ) : (
+            <button className="oa-link" onClick={() => setRun((n) => n + 1)}>
+              Check again
+            </button>
+          )}
+        </p>
+      </div>
+
+      {error && <p className="oa-note bad">{error}</p>}
+
+      {scan && scan.sets > 0 && accounts.length > 1 && (
+        <div className="oa-filters">
+          <div className="oa-seg" role="group" aria-label="Show">
+            {(
+              [
+                ["all", `All ${scan.sets}`],
+                ["across", `Across accounts ${across}`],
+                ["within", `In one account ${within}`],
+              ] as [View, string][]
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                aria-pressed={view === k}
+                onClick={() => {
+                  setView(k);
+                  setShown(PAGE);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {scan && !running && !error && groups.length === 0 && (
+        <p className="oa-empty">{scan.sets ? "None of these here." : "No duplicates. Every file is stored once."}</p>
+      )}
+
+      <ul className="dp-groups">
+        {visible.map((g) => {
+          const keepId = keepOf(g);
+          const on = !off.has(g.key);
+          const thumb = g.files.find((f) => f.thumb)?.thumb;
+          return (
+            <li key={g.key} className={on ? "" : "is-off"}>
+              <div className="dp-head">
+                <input type="checkbox" className="ck" aria-label={`Clean up ${g.name}`} checked={on} onChange={() => toggle(g.key)} />
+                <span className="dp-thumb">{thumb ? <img src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <FileIcon />}</span>
+                <span className="dp-title">
+                  <b title={g.name}>{g.name}</b>
+                  <span>
+                    {g.copies} copies of {g.size}
+                    {g.across_accounts ? " · across accounts" : ""}
+                  </span>
+                </span>
+                <span className="dp-frees">frees {g.frees}</span>
+              </div>
+              <ul className="dp-copies">
+                {g.files.map((f) => {
+                  const keep = f.id === keepId;
+                  return (
+                    <li key={f.id} className={keep ? "is-keep" : ""}>
+                      <label className="dp-pick">
+                        <input
+                          type="radio"
+                          name={`keep-${g.key}`}
+                          aria-label={`Keep the copy of ${f.name}${accounts.length > 1 ? ` in ${f.account}` : ""}${f.folder ? `, in ${f.folder}` : ""}`}
+                          checked={keep}
+                          onChange={() => setKeepPick((p) => ({ ...p, [g.key]: f.id }))}
+                        />
+                        <span>{keep ? "Keep" : on ? "Trash" : "Leave"}</span>
+                      </label>
+                      <a className="oa-name" href={f.link} target="_blank" rel="noreferrer" title={f.name}>
+                        {f.name}
+                      </a>
+                      {f.folder ? <span className="dp-where">in {f.folder}</span> : null}
+                      {f.shared && <span className="oa-tag">Shared</span>}
+                      {accounts.length > 1 && (
+                        <span className="oa-tag" title={f.account}>
+                          {f.account}
+                        </span>
+                      )}
+                      <span className="oa-date">{date(f.created)}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </li>
+          );
+        })}
+      </ul>
+      {groups.length > shown && (
+        <button className="btn btn-quiet oa-more" onClick={() => setShown((n) => n + PAGE)}>
+          Show more ({count(groups.length - shown, "set")} left)
+        </button>
+      )}
+
+      {!running && chosen.length > 0 && (
+        <div className="oa-bar" role="region" aria-label="Clean up">
+          <p>
+            <b>{count(chosenCopies, "extra copy", "extra copies")}</b> in {count(chosen.length, "set")}, {human(chosenBytes)}
+            {off.size > 0 ? (
+              <button className="oa-link" onClick={() => setOff(new Set())}>
+                Tick all
+              </button>
+            ) : (
+              <button className="oa-link" onClick={() => setOff(new Set(groups.map((g) => g.key)))}>
+                Untick all
+              </button>
+            )}
+          </p>
+          <button className="btn btn-main" onClick={remove}>
+            Move extra copies to Trash
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FileIcon() {
+  return (
+    <svg className="oa-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v4h4" />
+    </svg>
+  );
+}

@@ -10,6 +10,7 @@ export function Header() {
       </Link>
       <nav className="top-nav" aria-label="Main">
         <a href="/#how">How it works</a>
+        <a href="/#duplicates">Duplicates</a>
         <a href="/#gmail">Gmail cleanup</a>
         <a href="/#claude">Use with AI</a>
         <a href="/#telegram">Telegram</a>
@@ -31,6 +32,7 @@ export function Footer() {
         <nav aria-label="Footer">
           <Link href="/">Home</Link>
           <a href="/#how">How it works</a>
+          <a href="/#duplicates">Duplicates</a>
           <a href="/#gmail">Gmail cleanup</a>
           <a href="/#claude">Use with AI</a>
         <a href="/#telegram">Telegram</a>

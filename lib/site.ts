@@ -2,7 +2,7 @@ export const SITE_NAME = "Offload";
 export const SITE_TITLE = "Offload: Free AI-Powered Google Drive Storage Manager & Bulk Transfer";
 export const SITE_SHORT_TITLE = "Move Google Drive files to your other account";
 export const SITE_DESCRIPTION =
-  "Free AI-powered Google storage manager. Bulk move Drive folders, large files and photos to your other Google account, clean up Gmail in bulk, and free up storage in minutes, in the app or by asking ChatGPT or Claude. Nothing to install, files never leave Google.";
+  "Free AI-powered Google storage manager. Bulk move Drive folders, large files and photos to your other Google account, find duplicate files across accounts, clean up Gmail in bulk, and free up storage in minutes, in the app or by asking ChatGPT or Claude. Nothing to install, files never leave Google.";
 
 /**
  * Public address of the site: the connector address people paste into Claude or ChatGPT, canonical links, the
@@ -21,7 +21,7 @@ export const TELEGRAM_URL = `https://t.me/${TELEGRAM_BOT}`;
  * When each page's content last changed (YYYY-MM-DD). Used for the sitemap's lastmod and the "Last updated" lines,
  * so search engines see a date that only moves when the page really changes. Update it when you edit the page.
  */
-export const PAGE_UPDATED = { home: "2026-11-26", privacy: "2026-11-26", terms: "2026-11-13" } as const;
+export const PAGE_UPDATED = { home: "2026-12-02", privacy: "2026-11-26", terms: "2026-11-13" } as const;
 
 /** The Offload web app, on this site. Every "Open Offload" button links here. */
 export const APP_URL = "/app";
@@ -75,6 +75,14 @@ export const FAQS: { q: string; a: string }[] = [
   {
     q: "Does Offload read my contacts?",
     a: "Only if you tick the optional Contacts boxes when you connect, and only when you ask it to share with someone by name. It's read-only, it gets back just names and email addresses, and it keeps nothing. Without it, you can type the email address instead.",
+  },
+  {
+    q: "Can Offload find duplicate files?",
+    a: "Yes. The Duplicates tab finds files stored more than once in Google Drive, in one account or across all your linked accounts, by comparing what's inside them rather than their names. It suggests which copy to keep (one you've shared, then the one in the account with the most room, then the original), and moves the extra copies to Drive's Trash once you confirm, never deleting anything for good. Google Docs, Sheets and Slides aren't compared.",
+  },
+  {
+    q: "Can it find duplicates in Google Photos?",
+    a: "Not yet. Google only lets apps see the photos you pick, without any fingerprint of their content, and no app can delete from Google Photos. Google Photos already skips most exact copies when you back up, so the duplicates there are usually compressed or edited versions, which you delete in Google Photos. Photos and videos stored in Google Drive are covered by the Duplicates tab.",
   },
   {
     q: "Can it clean up Gmail too?",
