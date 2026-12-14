@@ -1,42 +1,34 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { APP_URL } from "@/lib/site";
 
 const LIMIT = 15;
-const FROM_USED = 14.6;
-const TO_USED = 1.2;
 
-const FOLDERS = [
-  { id: "wedding", name: "Wedding photos 2024", gb: 4.6 },
-  { id: "phone", name: "Phone backup videos", gb: 3.9 },
-  { id: "goa", name: "Trip to Goa", gb: 1.8 },
-  { id: "college", name: "College projects", gb: 0.8 },
+type Used = [number, number, number];
+
+// One scripted run: each step is a task the manager does for you.
+const STEPS: { task: string; done: string; used: Used }[] = [
+  { task: "Scanning your 3 accounts", done: "3 accounts, 38 GB checked", used: [14.6, 6.2, 1.2] },
+  { task: "Finding duplicate files", done: "2.4 GB of duplicates removed", used: [12.2, 6.2, 1.2] },
+  { task: "Moving large files across", done: "4.6 GB moved to Account 3", used: [7.6, 6.2, 5.8] },
+  { task: "Balancing storage", done: "All accounts under 60%", used: [7.6, 6.0, 6.0] },
 ];
+const ACCOUNTS = ["you@gmail.com", "you.work@gmail.com", "you.extra@gmail.com"];
+const STEP_MS = 2200;
 
-const fmt = (gb: number) => (gb < 1 ? `${Math.round(gb * 1024)} MB` : `${gb.toFixed(1)} GB`);
-
-function Meter({ label, email, used }: { label: string; email: string; used: number }) {
+function Meter({ email, used }: { email: string; used: number }) {
   const pct = Math.min(100, (used / LIMIT) * 100);
   const full = pct >= 90;
   return (
-    <div className="meter">
-      <div className="meter-top">
-        <span className="meter-label">{label}</span>
-        {full ? <span className="meter-warn">Almost full</span> : null}
+    <div className="acct">
+      <div className="acct-top">
+        <span className="meter-email">{email}</span>
+        <span className="acct-val">
+          <b>{used.toFixed(1)}</b> / {LIMIT} GB
+        </span>
       </div>
-      <span className="meter-email">{email}</span>
-      <div className="meter-val">
-        <b>{used.toFixed(1)} GB</b> of {LIMIT} GB
-      </div>
-      <div
-        className="meter-bar"
-        role="meter"
-        aria-label={`${label} storage used`}
-        aria-valuemin={0}
-        aria-valuemax={LIMIT}
-        aria-valuenow={Number(used.toFixed(1))}
-      >
+      <div className="meter-bar" role="meter" aria-label={`${email} storage used`} aria-valuemin={0} aria-valuemax={LIMIT} aria-valuenow={Number(used.toFixed(1))}>
         <i className={full ? "is-full" : ""} style={{ width: `${pct}%` }} />
       </div>
     </div>
@@ -44,54 +36,54 @@ function Meter({ label, email, used }: { label: string; email: string; used: num
 }
 
 export function HeroDemo() {
-  const [on, setOn] = useState<Set<string>>(new Set());
-  const moved = FOLDERS.filter((f) => on.has(f.id)).reduce((a, f) => a + f.gb, 0);
-  const toggle = (id: string) =>
-    setOn((prev) => {
-      const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
-      return next;
-    });
+  // step = number of finished tasks (0..4); the task at index `step` is running.
+  const [step, setStep] = useState(0);
+
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) {
+      setStep(STEPS.length);
+      return;
+    }
+    const t = setInterval(() => setStep((s) => (s >= STEPS.length + 1 ? 0 : s + 1)), STEP_MS);
+    return () => clearInterval(t);
+  }, []);
+
+  const shown: Used = step === 0 ? STEPS[0].used : STEPS[Math.min(step, STEPS.length) - 1].used;
+  const finished = step >= STEPS.length;
 
   return (
-    <div className="demo" aria-label="Try it: tick folders to see storage move between accounts">
-      <div className="demo-meters">
-        <Meter label="Moving from" email="you@gmail.com" used={FROM_USED - moved} />
-        <svg className="demo-arrow" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M5 12h14M13 6l6 6-6 6" />
-        </svg>
-        <Meter label="Moving to" email="you.extra@gmail.com" used={TO_USED + moved} />
+    <div className="demo" aria-label="Animation: Offload scans, cleans and balances your Google accounts">
+      <div className="demo-card accts">
+        <div className="demo-h">
+          <span>Your Google storage</span>
+          <span className="demo-hint">{finished ? "All balanced" : "Working…"}</span>
+        </div>
+        {ACCOUNTS.map((email, i) => (
+          <Meter key={email} email={email} used={shown[i]} />
+        ))}
       </div>
 
-      <div className="demo-card">
-        <div className="demo-h">
-          <span>Choose folders</span>
-          <span className="demo-hint">Try it, tick a few</span>
-        </div>
+      <div className="demo-card tasks">
         <ul className="demo-list">
-          {FOLDERS.map((f) => {
-            const checked = on.has(f.id);
+          {STEPS.map((s, i) => {
+            const state = i < step ? "done" : i === step ? "run" : "wait";
             return (
-              <li key={f.id}>
-                <label className={"demo-row" + (checked ? " on" : "")}>
-                  <input type="checkbox" className="ck" checked={checked} onChange={() => toggle(f.id)} />
-                  <svg className="fi" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.6c.6 0 1.2.24 1.65.66L12.2 6H18.5A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5v-11Z" />
-                  </svg>
-                  <span className="nm">{f.name}</span>
-                  <span className="sz">{fmt(f.gb)}</span>
-                </label>
+              <li key={s.task} className={"task " + state}>
+                <span className="task-ic" aria-hidden="true">
+                  
+                </span>
+                <span className="nm">{state === "done" ? s.done : s.task}</span>
               </li>
             );
           })}
         </ul>
         <div className="demo-foot">
           <span>
-            <b>{on.size ? `${on.size} folder${on.size === 1 ? "" : "s"}` : "Nothing selected"}</b>
-            {on.size ? `, ${fmt(moved)} freed` : ""}
+            <b>Manage all your Google storage</b> from one place
           </span>
           <a className="btn btn-main" href={APP_URL}>
-            Do it with your Drive
+            Try it free
           </a>
         </div>
       </div>

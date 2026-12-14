@@ -348,6 +348,25 @@ details p { margin:0 0 20px; color:var(--ink-2); max-width:70ch; animation:faq-i
 .news-tag::before { content:""; position:absolute; inset:-3px; border-radius:inherit; border:2px solid var(--sun); animation:ping 2.4s cubic-bezier(0,0,.2,1) infinite; }
 @keyframes ping { 0% { opacity:.9; scale:1; } 70%, 100% { opacity:0; scale:1.6; } }
 
+/* hero manager animation */
+.demo { display:flex; flex-direction:column; gap:14px; }
+.accts, .tasks { position:relative; z-index:1; }
+.acct { padding:8px 4px 4px; }
+.acct-top { display:flex; justify-content:space-between; align-items:baseline; gap:10px; margin-bottom:6px; }
+.acct-val { font-family:var(--mono); font-size:13px; color:var(--ink-2); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.acct-val b { font-family:var(--display); font-weight:900; font-size:18px; color:var(--ink); }
+.accts .meter-bar { height:10px; }
+.accts .meter-bar i { transition:width 1.1s cubic-bezier(.2,.8,.2,1), background-color .4s; }
+.task { display:flex; align-items:center; gap:12px; min-height:40px; padding:0 10px; border-radius:10px; color:var(--muted); transition:background .3s, color .3s; }
+.task.run { background:var(--sun-soft); color:var(--ink); }
+.task.done { color:var(--ink); }
+.task-ic { flex:none; width:20px; height:20px; border-radius:50%; border:2px solid #D9D2BC; display:grid; place-items:center; }
+.task.run .task-ic { border-color:var(--sun-ink); border-top-color:transparent; animation:spin .8s linear infinite; }
+.task.done .task-ic { background:var(--ink); border-color:var(--ink); animation:pop .35s cubic-bezier(.2,.8,.2,1); }
+.task.done .task-ic::after { content:""; width:9px; height:5px; border-left:2px solid #fff; border-bottom:2px solid #fff; transform:translateY(-1px) rotate(-45deg); }
+@keyframes pop { from { scale:.4; } to { scale:1; } }
+.task.done .nm { animation:rise .4s backwards; }
+
 /* hero backdrop: dotted grid and two slow glows */
 .hero { position:relative; isolation:isolate; }
 .hero-bg { position:absolute; inset:-60px calc(var(--gutter) * -1) -20px; z-index:-1; pointer-events:none; }

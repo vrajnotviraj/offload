@@ -175,8 +175,8 @@ export default function Home() {
                 Auto-balancing: your main account never fills up
                 <span aria-hidden="true">&rarr;</span>
               </a>
-              <p className="kicker">Free AI-powered Google storage manager</p>
-              <h1 id="hero-title">Move Google Drive files to your <mark>other account</mark></h1>
+              <p className="kicker">Manage Google Storage, free and AI-powered</p>
+              <h1 id="hero-title">Manage your <mark>Google storage</mark> in one place</h1>
               <p className="lede">
                 Google storage full? Offload is a free, <span className="nowrap">AI-powered</span> storage manager for all your Google accounts. It bulk moves
                 your folders, large files and photos to another account you own, finds files you&rsquo;ve stored twice, keeps your main account under a limit you set, and clears out Gmail in bulk, in the app or by
