@@ -30,6 +30,38 @@ export type Post = {
 
 export const POSTS: Post[] = [
   {
+    slug: "deleted-google-photos-storage-still-full",
+    title: "Deleted Google Photos but storage still full? 8 reasons and fixes",
+    description:
+      "You deleted photos from Google Photos and your Google storage didn’t go down. The trash, “Free up space”, the wrong account, shared albums and other reasons, with the fix for each.",
+    topic: "Photos",
+    date: "2026-12-17",
+    keywords: ["deleted Google Photos but storage still full", "deleted photos from Google Photos but storage is still full", "Google Photos storage not going down after deleting", "Google Photos storage not updating", "free up space Google Photos storage still full", "Google storage full after deleting photos"],
+    body: [
+      { p: "You spent an evening deleting photos and videos, and Google still says your storage is full. Google Photos shares one storage allowance with Gmail and Google Drive, and deleting a photo doesn’t always free space straight away, or at all. Here are the usual reasons, roughly from most to least common." },
+      { h2: "1. The photos are in the trash" },
+      { p: "Deleted photos and videos go to Google Photos’ **Trash**, where they stay for 60 days and keep counting against your storage. To get the space back now, open **Collections** (or **Library**), then **Trash**, and press **Empty trash**. Check first: once it’s emptied, they’re gone for good." },
+      { h2: "2. You used “Free up space”, which only clears your phone" },
+      { p: "The Photos app’s **Free up space** button removes the copies on your phone of photos that are already backed up. That frees space on the phone, not in your Google account: the photos are still in Google Photos and still count. The same goes for deleting photos in your phone’s own gallery app: the backed-up copies stay in Google Photos." },
+      { p: "To free Google storage, the photos have to be deleted in Google Photos itself (and then the trash emptied)." },
+      { h2: "3. The figure hasn’t caught up" },
+      { p: "Google’s storage figure can take up to a day to update after a big delete or after emptying the trash. If you’ve done both, check again tomorrow before trying anything else." },
+      { h2: "4. You deleted them from a different account" },
+      { p: "If you have more than one Google account, check the picture in the top corner of Google Photos. It’s easy to clean up one account while a different one is the one that’s full, especially on a phone where several accounts are signed in." },
+      { h2: "5. Photos aren’t what’s using the space" },
+      { p: "Open [one.google.com/storage](https://one.google.com/storage) to see how your storage splits between Google Photos, Gmail and Google Drive. If Drive holds most of it, deleting photos won’t help much. A few large videos also take more room than thousands of photos, so deleting small photos one by one often frees very little. Google One’s storage manager lists your largest items, so start with those." },
+      { h2: "6. Photos you added to shared albums" },
+      { p: "A photo you add to a shared album is still yours, so it counts against your storage, even when the album belongs to someone else. Photos other people add to a shared album count against their storage, not yours. If you use **Partner sharing** and save your partner’s photos to your library, those saved copies count against yours." },
+      { h2: "7. Archived and Locked Folder photos" },
+      { p: "Archiving a photo only hides it from your main photo grid. It’s still stored and still counts. Photos in the **Locked Folder** count too if they’re backed up. To free that space they have to be deleted, not archived or moved." },
+      { h2: "8. Backups of other phones" },
+      { p: "If an old phone, a tablet or a computer also backed up to the same account, its photos are in your library too, and it may still be uploading. Check which devices back up in the Photos app’s **Backup** settings on each device, and turn it off on the ones you don’t use." },
+      { h2: "If you’d rather not delete them" },
+      { p: "If you have a second Google account with free space, you can keep the photos and still free the full account: copy them into the other account, check they arrived, then delete the originals. Offload can [copy Google Photos to another account](/blog/move-google-photos-to-another-account) for the photos you pick, but Google doesn’t let any app delete from Google Photos, so the last step is yours. [Why Offload can’t delete Google Photos](/blog/why-offload-cant-delete-google-photos)." },
+      { p: "If your photos and videos are stored in Google Drive rather than Google Photos, [Offload](app) can move them to your other account in bulk, and the space frees up straight away. For Drive and Gmail, see [why storage stays full after deleting files](/blog/google-storage-still-full-after-deleting)." },
+    ],
+  },
+  {
     slug: "auto-balance-google-storage-across-accounts",
     title: "Auto-balance Google storage: keep your main account from ever filling up",
     description:
@@ -748,9 +780,9 @@ export const POSTS: Post[] = [
   },
   {
     slug: "jio-free-gemini-pro-2tb-google-storage",
-    title: "How I got 2 TB of Google storage free with Jio’s Gemini Pro offer, and moved my files into it",
+    title: "Free 2 TB Google storage with Jio’s Gemini Pro: how I claimed it",
     description:
-      "Jio’s free Google AI Pro plan comes with 2 TB of storage, but it lands on whichever Google account you claim it with. I claimed it on my second account, then moved my full main account into it. Here’s exactly how.",
+      "Jio’s free Google AI Pro (Gemini Pro) plan includes 2 TB of Google storage, on the one account you claim it with. How I claimed it on my second account and moved my full main account into it.",
     topic: "Storage",
     date: "2026-11-05",
     keywords: ["Jio free Gemini Pro", "Jio Google AI Pro 2TB storage", "free 2TB Google storage", "Jio Gemini offer storage", "free Google storage Jio", "Gemini Pro free storage India", "move files to Gemini Pro account"],
@@ -805,9 +837,9 @@ export const POSTS: Post[] = [
   },
   {
     slug: "claimed-gemini-pro-on-wrong-google-account",
-    title: "Claimed free Gemini Pro on the wrong Google account? Move your storage to it",
+    title: "Can you transfer Gemini Pro to another account? Move your files instead",
     description:
-      "The 2 TB from Jio’s free Gemini Pro offer, or any Google AI Pro plan, sits on one Google account and can’t be switched. If your files are in another account, here’s how to move them into the one with the space.",
+      "Google AI Pro (Gemini Pro), including Jio’s free plan, stays on the Google account it was claimed on. If your files are in a different account, here’s how to move them into the one with the 2 TB.",
     topic: "Storage",
     date: "2026-11-05",
     keywords: ["Gemini Pro wrong Google account", "change Google account Jio Gemini offer", "move storage to Gemini Pro account", "transfer Google storage to another account", "Google AI Pro 2TB another account", "use Gemini Pro storage on main account"],
@@ -2076,9 +2108,9 @@ export const POSTS: Post[] = [
   },
   {
     slug: "google-storage-still-full-after-deleting",
-    title: "Deleted files but Google storage still full? Here’s why",
+    title: "Deleted files but Google storage still full? 7 reasons and fixes",
     description:
-      "You cleared out Drive, Gmail or Photos and the storage meter didn’t move. The usual reasons, and how to fix each one.",
+      "Deleted files from Google Drive, Gmail or Google Photos and your storage is still full? The trash, unaccepted transfers, hidden app data, backups and more, with the fix for each.",
     topic: "Storage",
     date: "2026-10-23",
     keywords: ["Google storage still full after deleting", "Google Drive storage not updating", "Google storage not going down", "hidden files Google Drive storage"],
@@ -2098,6 +2130,7 @@ export const POSTS: Post[] = [
       { p: "Spam counts until it’s deleted, and Android device backups and WhatsApp backups count too. Check Google One’s storage page for backups you no longer need." },
       { h2: "7. The space is in a different service" },
       { p: "Drive, Gmail and Photos share one allowance. Cleaning Drive won’t help much if Photos holds 12 GB. Check the breakdown on one.google.com/storage, then see [the full storage guide](/blog/google-storage-full)." },
+      { p: "Deleted photos and still full? Google Photos has a few reasons of its own, such as “Free up space” only clearing your phone. [Deleted Google Photos but storage still full](/blog/deleted-google-photos-storage-still-full)." },
     ],
   },
   {
