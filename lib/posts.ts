@@ -30,6 +30,54 @@ export type Post = {
 
 export const POSTS: Post[] = [
   {
+    slug: "buy-google-storage-lifetime-one-time-payment",
+    title: "Can you buy Google storage for lifetime? What you can pay once for, and what you can’t",
+    description:
+      "Google doesn’t sell lifetime or one-time Google One storage: every plan is a monthly or yearly subscription. What happens when you stop paying, what “lifetime Google Drive” offers really are, and how to get more room without a subscription.",
+    topic: "Storage",
+    date: "2026-12-18",
+    keywords: ["can I buy Google Drive storage for lifetime", "can we buy Google storage permanently", "Google storage lifetime plan", "Google One one-time payment", "lifetime Google Drive storage", "buy Google storage permanently", "unlimited Google Drive storage lifetime free"],
+    body: [
+      { p: "Short answer: **no**. Google doesn’t sell Google storage for life, or for a single payment. Every Google One plan is a subscription that you pay monthly or yearly, and the extra space lasts only as long as you keep paying. Here’s what that means in practice, and what you can do if you’d rather not pay every month." },
+      { h2: "What Google actually sells" },
+      { ul: [
+        "**Free:** every personal Google account gets **15 GB**, shared by Google Drive, Gmail and Google Photos. It doesn’t expire, but Google may delete personal accounts that haven’t been used for two years.",
+        "**Google One plans:** 100 GB, 2 TB and larger tiers, some bundled with Google’s AI plans. You choose monthly or yearly billing, and the storage is shared the same way.",
+        "**Yearly billing** is the closest thing to paying once: one payment covers twelve months and usually costs less than paying monthly for a year. It renews every year unless you cancel.",
+      ] },
+      { p: "Prices differ by country and change from time to time, so check the current ones at [one.google.com/about/plans](https://one.google.com/about/plans)." },
+      { h2: "What happens when you stop paying" },
+      { p: "When a plan ends, the account drops back to the free 15 GB. Nothing is deleted on the day, but if you’re using more than 15 GB:" },
+      { ul: [
+        "You can’t upload or create new files in Google Drive, and Google Photos stops backing up.",
+        "Gmail can’t send or receive email until you’re back under the limit.",
+        "If you stay over the limit for **two years**, Google says it may delete your content in Gmail, Drive and Photos.",
+      ] },
+      { p: "So “permanent” storage from Google really means keeping the subscription, or getting your files under the free limit before it ends. If a free or paid plan is about to run out, see [what to do before a Google AI Pro plan ends](/blog/jio-gemini-pro-free-plan-ending-google-storage)." },
+      { h2: "What about “lifetime Google Drive” deals?" },
+      { p: "Sites and Telegram groups selling **lifetime** or **unlimited** Google Drive for a one-off payment aren’t selling Google One. They’re usually accounts on someone else’s school or Workspace domain, which the domain’s admin can read, reset or delete, and which disappear when the domain is shut down. [Why they’re riskier than they look](/blog/buy-unlimited-google-drive-account-risks)." },
+      { p: "A few other cloud storage companies, such as pCloud and Internxt, do sell lifetime plans at the time of writing. That’s a real option if you want to pay once, with two things to weigh: “lifetime” means the lifetime of the company or the plan, and moving terabytes out of Google into a different service means downloading and re-uploading it all." },
+      { h2: "More room without a subscription" },
+      { p: "If the goal is simply to stop paying every month, the free options add up:" },
+      { ul: [
+        "**Several Google accounts.** Each personal account has its own 15 GB. Three accounts are 45 GB, five are 75 GB, all free and all yours. [Run them as one pool](/blog/manage-multiple-google-accounts-storage-pool).",
+        "**Free offers.** Jio’s free Google AI Pro plan, for example, includes **2 TB** on the account you claim it on, for as long as the offer runs. [How I claimed it](/blog/jio-free-gemini-pro-2tb-google-storage).",
+        "**Clear what you don’t need.** Trash, old phone backups, large videos and years of Gmail promotions. [The clean-up guide](/blog/google-storage-full).",
+        "**One paid plan, not several.** If you do pay, put the plan on one archive account and keep the others free.",
+      ] },
+      { p: "[Every legit way to get free Google storage](/blog/free-google-storage-every-legit-way) has the full list." },
+      { h2: "Moving files to wherever there’s room" },
+      { p: "Space spread over several accounts only helps if your files can get to it. Google Drive lets one personal account hand a file to another by transferring ownership: the same file changes owner and starts counting against the other account, with links, comments and version history kept. [Offload](app) does that in bulk, for whole folders and thousands of files across up to five of your own accounts, and accepts each transfer for you. It’s free, and it moves files between Google accounts; it doesn’t add storage of its own." },
+      { h2: "Quick answers" },
+      { ul: [
+        "**Is there a lifetime Google One plan?** No. Plans are monthly or yearly subscriptions.",
+        "**Can I pay once for a whole year?** Yes, with yearly billing. It renews each year unless you cancel.",
+        "**Do I lose my files if I cancel Google One?** Not straight away. You go back to 15 GB; if you’re over it, uploads, backups and Gmail stop, and after two years over the limit Google may delete content.",
+        "**Is there unlimited Google Drive storage for life?** No, not for personal accounts. [What’s real and what isn’t](/blog/unlimited-google-drive-storage).",
+      ] },
+    ],
+  },
+  {
     slug: "deleted-google-photos-storage-still-full",
     title: "Deleted Google Photos but storage still full? 8 reasons and fixes",
     description:
@@ -626,6 +674,7 @@ export const POSTS: Post[] = [
       { ul: [
         "**Can I get unlimited Google Drive for free?** No. You can get a lot of free space across several accounts and offers, and manage it as one.",
         "**Does a Google One plan give unlimited storage?** No. Every plan has a fixed size, shared by Drive, Gmail and Photos.",
+        "**Can I buy Google storage for lifetime?** No. Google One is a monthly or yearly subscription. [What you can pay once for](/blog/buy-google-storage-lifetime-one-time-payment).",
         "**Is a student account unlimited?** Not since 2022. Your school sets the limit, and the account usually closes when you leave.",
         "**Can I merge two Google accounts’ storage?** Not directly. You can move files between them, which has the same effect for Drive.",
       ] },
@@ -760,7 +809,7 @@ export const POSTS: Post[] = [
       ] },
       { h2: "Signs a listing is risky" },
       { ul: [
-        "“Lifetime” or “unlimited” for a one-off payment.",
+        "“Lifetime” or “unlimited” for a one-off payment. Google itself sells no lifetime storage: [Google One is a subscription](/blog/buy-google-storage-lifetime-one-time-payment).",
         "An address on a domain you can’t link to a real school or company.",
         "The seller keeps an admin or recovery email you can’t remove.",
         "You’re told not to change the password, or not to sign in from too many devices.",
@@ -1767,13 +1816,24 @@ export const POSTS: Post[] = [
   },
   {
     slug: "transfer-ownership-google-drive-folder",
-    title: "How to transfer ownership of a whole Google Drive folder",
+    title: "Can you transfer ownership of a Google Drive folder? Yes, but not the files inside",
     description:
-      "In Google Drive, transferring a folder doesn’t transfer the files inside it. Here’s how to hand over a folder with every subfolder and file in one go.",
+      "You can change the owner of a Google Drive folder from the Share menu, but the files and subfolders inside keep their old owner. How to transfer a folder in Drive, and how to hand over everything in it in one go.",
     topic: "Drive",
     date: "2026-10-23",
-    keywords: ["transfer ownership Google Drive folder", "transfer ownership of folder and subfolders", "Google Drive change owner folder", "transfer ownership Google Drive in bulk"],
+    updated: "2026-12-18",
+    keywords: ["transfer ownership Google Drive folder", "can I transfer ownership of a Google Drive folder", "change owner of Google Drive folder", "can Google Drive ownership be transferred", "transfer ownership of folder and subfolders", "Google Drive change owner folder", "transfer ownership Google Drive in bulk"],
     body: [
+      { p: "**Yes, you can transfer ownership of a Google Drive folder**, between personal Google accounts or within the same work or school organisation. The catch is what happens to everything inside it." },
+      { h2: "How to change a folder’s owner in Google Drive" },
+      { ol: [
+        "In Google Drive, right-click the folder and choose **Share**, then **Share** again.",
+        "Add the new owner’s email if they don’t already have access.",
+        "Open the role menu next to their name and choose **Transfer ownership**, then send the invitation.",
+        "The new owner accepts it from the email or from **Shared with me**. Until they do, you’re still the owner. [How accepting works](/blog/accept-google-drive-ownership-transfer).",
+      ] },
+      { p: "Personal accounts can transfer to other personal accounts. Work and school accounts can usually only transfer to people in the same organisation." },
+      { h2: "Why the files inside don’t move" },
       { p: "It’s one of Google Drive’s more surprising rules: when you transfer ownership of a folder, only the folder changes owner. Every file and subfolder inside it stays with you, and keeps using your storage." },
       { p: "So if you hand a 40 GB “Videos” folder to your other account through Drive’s share menu, the other account owns an empty-looking container and you still own the 40 GB." },
       { h2: "Doing it by hand" },
@@ -1919,6 +1979,14 @@ export const POSTS: Post[] = [
       { p: "Starred and important emails are left alone by default, and it never trashes more than the number you confirmed." },
       { h2: "Empty the Trash and Spam" },
       { p: "Trashed emails still count until they’re gone. Gmail empties Trash after 30 days; empty it yourself for the space now, and clear Spam while you’re there." },
+      { h2: "Gmail still says storage full after deleting?" },
+      { p: "If you’ve deleted a lot and Gmail still shows your storage as full, it’s usually one of these:" },
+      { ul: [
+        "**The emails are in Trash or Spam.** They still count until they’re emptied. Open each, choose **Empty Trash now** or **Delete all spam messages now**.",
+        "**You archived instead of deleting.** Archiving only removes the Inbox label. Archived email is still stored and still counts.",
+        "**Gmail isn’t what’s full.** The 15 GB is shared with Google Drive and Google Photos. Check the split at [one.google.com/storage](https://one.google.com/storage); if Drive or Photos holds most of it, clearing Gmail won’t be enough. [Why storage stays full after deleting](/blog/google-storage-still-full-after-deleting).",
+        "**The figure hasn’t caught up.** After a big cleanup it can take up to a day to update.",
+      ] },
       { note: "Gmail’s storage figure can take a while to update after a big cleanup. If it hasn’t moved, check again later in the day." },
     ],
   },
