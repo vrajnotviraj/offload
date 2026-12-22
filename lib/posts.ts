@@ -30,6 +30,56 @@ export type Post = {
 
 export const POSTS: Post[] = [
   {
+    slug: "google-storage-keeps-filling-up",
+    title: "Google storage keeps filling up after deleting? What refills it, and how to stop it",
+    description:
+      "You cleared space and a few weeks later Google storage is full again. Photos backup from every signed-in device, WhatsApp backups, Gmail attachments, synced computer folders and app data quietly add to it. How to find which one, and stop it.",
+    topic: "Storage",
+    date: "2026-12-22",
+    keywords: ["Google storage keeps filling up after deleting", "Google storage keeps filling up", "why does my Google storage keep filling up", "Google Drive storage keeps increasing", "Google storage full again after deleting", "what is filling my Google storage"],
+    body: [
+      { p: "If you deleted files and the storage figure never went down, that’s a different problem, with [its own fixes](/blog/google-storage-still-full-after-deleting). This post is for the other one: the space **did** come back, and then **Google storage keeps filling up** again, week after week. Something is adding to it on its own. It’s nearly always one of the things below." },
+      { h2: "First, find out which part is growing" },
+      { p: "Your 15 GB is shared by Google Drive, Gmail and Google Photos. Open [one.google.com/storage](https://one.google.com/storage) and write down the three figures. Check again in a week. Whichever one grew is where to look; the sections below are grouped the same way." },
+      { h2: "Google Photos: backup from every signed-in device" },
+      { ul: [
+        "**Backup is on for a device you forgot about.** An old phone, a tablet, or a partner’s phone signed in to your account keeps uploading its new photos and videos. In Google Photos, tap your profile picture, then **Photos settings → Backup**, and check which account each device backs up to.",
+        "**Device folders are backed up too.** Besides the camera, Google Photos can back up folders like WhatsApp Images, Screenshots and Downloads. Forwarded videos in group chats add up fast. Turn off the folders you don’t want under **Backup → Back up device folders**.",
+        "**Backup quality.** Since June 2021 both **Original quality** and **Storage saver** count against your storage. Storage saver compresses photos and videos, so new uploads use less. It doesn’t shrink what’s already uploaded.",
+      ] },
+      { note: "Deleting a photo in Google Photos moves it to the trash for 60 days, and it counts until then. And “Free up space” in the phone app only deletes copies on the phone, not in your Google storage." },
+      { h2: "Google Drive: backups and syncing" },
+      { ul: [
+        "**WhatsApp chat backup on Android.** Since 2024 it counts against your Google storage, and each backup replaces the last, so it grows with your chats. Including videos makes it much bigger. In WhatsApp, open **Settings → Chats → Chat backup** to see its size and turn off **Include videos**.",
+        "**Google Drive for desktop.** Folders you chose to sync or back up from a computer (Desktop, Documents, a camera card) upload every new file automatically. Check its **Preferences** for which folders it’s watching.",
+        "**Old phone backups.** Backups of phones you no longer have can show up under **Backups** on one.google.com/storage. Delete the ones you don’t need.",
+        "**Apps that save to your Drive.** Some apps keep their own data in your Drive, sometimes hidden from the file list. In Drive’s **Settings → Manage apps**, each app’s **Options** menu shows whether it has hidden data.",
+      ] },
+      { h2: "Gmail: mail keeps arriving" },
+      { p: "Every email you receive, and every attachment, counts. Newsletters and receipts add a little each day; a few people who send large attachments add a lot. Spam and Trash empty themselves after 30 days, but everything else stays until you delete it. Clear the big ones first: [find and delete large emails](/blog/find-delete-large-emails-gmail), then [clear Promotions in bulk](/blog/delete-all-promotions-gmail)." },
+      { h2: "What doesn’t fill your storage" },
+      { ul: [
+        "**Files other people upload to a folder you shared.** They belong to whoever uploaded them, and count against their storage, not yours.",
+        "**Files shared with you.** Same: they count against their owner.",
+        "**Google Docs, Sheets and Slides** count, but they’re tiny. They’re rarely the reason.",
+      ] },
+      { h2: "Stopping it for good" },
+      { p: "Once you know what’s growing, you have three honest options: turn that source off, let it keep going and clean it up regularly, or give it more room. A paid Google One plan adds space to one account. If you have a second personal Google account, it has its own 15 GB, and you can move older Drive files there by transferring ownership." },
+      { p: "[Offload](app) does that move in bulk, and can also do it for you: with [auto-balancing](/blog/auto-balance-google-storage-across-accounts) on, you set a limit for your main account (say 80%), and when new files push it past that, Offload hands files to the account with the most room. It’s free and opt-in. It moves Drive files between accounts you own; it doesn’t add storage, and it can’t delete Google Photos or stop backups for you." },
+      { chat: [
+        { who: "you", text: "My main account keeps filling up. What’s using it?" },
+        { who: "ai", tool: "get_accounts", text: "**main@gmail.com** is at 13.9 GB of 15 GB: Photos 7.2 GB, Drive 5.1 GB, Gmail 1.6 GB. **spare@gmail.com** has 12.4 GB free. Photos is the biggest part, so check which devices back up to this account. In Drive, Videos/2025 is the largest folder at 2.8 GB and could move to spare." },
+      ] },
+      { h2: "Quick answers" },
+      { ul: [
+        "**Why does my Google storage go up when I haven’t uploaded anything?** Something is uploading for you: Photos backup on a phone or tablet, a WhatsApp backup, Drive for desktop, or incoming Gmail.",
+        "**Does WhatsApp backup use Google storage?** On Android, yes, since 2024.",
+        "**Do deleted files still count?** Until the trash is emptied: 30 days in Drive and Gmail, 60 in Google Photos. [More reasons storage stays full](/blog/google-storage-still-full-after-deleting).",
+        "**Will a second account help?** It gives you another 15 GB of your own. [How to split storage across two accounts](/blog/two-google-accounts-free-storage).",
+      ] },
+    ],
+  },
+  {
     slug: "google-ai-pro-5tb-plan-jio-ended",
     title: "“Your Google AI Pro (5 TB) plan provided by Jio has ended”: what it means and what to do",
     description:
@@ -1189,9 +1239,11 @@ export const POSTS: Post[] = [
       "15 GB free per account, 5 TB from Jio’s Gemini Pro offer if you claimed it, and space you already have but can’t see. Every honest way to get more Google storage for free in 2026, and how to manage it all.",
     topic: "Storage",
     date: "2026-11-05",
-    keywords: ["free Google storage", "free Google storage 2026", "how to get more Google storage free", "free 2TB Google storage", "Jio free storage", "Gemini free storage", "manage multiple Google storage for free"],
+    updated: "2026-12-22",
+    keywords: ["free Google storage", "free Google storage 2026", "how to get more Google storage free", "Google Drive free storage limit", "free 2TB Google storage", "Jio free storage", "Gemini free storage", "manage multiple Google storage for free"],
     body: [
       { p: "Google gives every account 15 GB and then asks you to pay. But there are honest ways to get more for free, and most people already have some of it without using it." },
+      { note: "**What is the Google Drive free storage limit?** 15 GB per personal Google account, and it isn’t only for Drive: Gmail and Google Photos share the same 15 GB. Once the three together reach 15 GB, uploads, Photos backup and new email stop until you free space or add more." },
       { h2: "1. Use the space you already have" },
       { p: "Before chasing more, check what’s eating the 15 GB. Old phone backups, trashed files that still count, a decade of promotions in Gmail, and a handful of huge videos usually explain most of it. [The full clean-up guide](/blog/google-storage-full)." },
       { h2: "2. A second (or fifth) Google account" },
@@ -2239,7 +2291,8 @@ export const POSTS: Post[] = [
       "Deleted files from Google Drive, Gmail or Google Photos and your storage is still full? The trash, unaccepted transfers, hidden app data, backups and more, with the fix for each.",
     topic: "Storage",
     date: "2026-10-23",
-    keywords: ["Google storage still full after deleting", "Google Drive storage not updating", "Google storage not going down", "hidden files Google Drive storage"],
+    updated: "2026-12-22",
+    keywords: ["Google storage still full after deleting", "Google storage full even after deleting", "Google Drive storage not updating", "Google storage not going down", "hidden files Google Drive storage"],
     body: [
       { p: "You’ve deleted gigabytes and Google still says you’re out of space. It’s almost always one of these." },
       { h2: "1. It’s in the trash" },
@@ -2256,6 +2309,7 @@ export const POSTS: Post[] = [
       { p: "Spam counts until it’s deleted, and Android device backups and WhatsApp backups count too. Check Google One’s storage page for backups you no longer need." },
       { h2: "7. The space is in a different service" },
       { p: "Drive, Gmail and Photos share one allowance. Cleaning Drive won’t help much if Photos holds 12 GB. Check the breakdown on one.google.com/storage, then see [the full storage guide](/blog/google-storage-full)." },
+      { p: "Space came back, then filled up again a few weeks later? That’s usually a backup or sync adding to it on its own. [What keeps refilling Google storage](/blog/google-storage-keeps-filling-up)." },
       { p: "Deleted photos and still full? Google Photos has a few reasons of its own, such as “Free up space” only clearing your phone. [Deleted Google Photos but storage still full](/blog/deleted-google-photos-storage-still-full)." },
     ],
   },
