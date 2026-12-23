@@ -30,6 +30,52 @@ export type Post = {
 
 export const POSTS: Post[] = [
   {
+    slug: "google-drive-full-but-no-files",
+    title: "Google Drive is full but there are no files to delete? Where the space is hiding",
+    description:
+      "My Drive looks empty, or everything in it is worth keeping, yet Google says your storage is full. How to find what’s really using it: Gmail and Photos, the trash, files outside your folders, computer backups, hidden app data and old versions.",
+    topic: "Drive",
+    date: "2026-12-23",
+    keywords: ["Google Drive is full but no files to delete", "Google Drive full but no files", "Google Drive storage full but empty", "Google Drive says full but nothing in it", "Google Drive hidden files taking up space", "Google Drive full but My Drive is empty"],
+    body: [
+      { p: "Google says your storage is full. You open Google Drive to clear something out, and there’s hardly anything there. When **Google Drive is full but there are no files to delete**, the space is being used somewhere My Drive doesn’t show you. Here’s where to look, in the order that finds it fastest." },
+      { h2: "1. Check that it’s Drive at all" },
+      { p: "“Drive storage” is really your Google Account’s storage: 15 GB on a free account, shared by Google Drive, Gmail and Google Photos. Open [one.google.com/storage](https://one.google.com/storage) and look at the three figures." },
+      { ul: [
+        "**Photos is the big one:** your Drive can be empty and still “full”. Start with [moving or clearing Google Photos](/blog/move-google-photos-to-another-account).",
+        "**Gmail is the big one:** old attachments are the usual reason. [Find and delete large emails](/blog/find-delete-large-emails-gmail).",
+        "**Drive is the big one:** keep reading. Something in Drive is using it, even if you can’t see it yet.",
+      ] },
+      { h2: "2. Open the Storage list, not My Drive" },
+      { p: "My Drive only shows what’s in your own folders. In Drive on a computer, click **Storage** in the left sidebar instead. It lists the files that count against you, biggest first, wherever they are. If one 6 GB video is the whole problem, it’s at the top." },
+      { h2: "3. Empty the trash" },
+      { p: "Deleted files keep counting while they’re in the trash, which is 30 days in Drive. Open **Trash** in the sidebar, check there’s nothing you want back, and choose **Empty trash**. This can’t be undone." },
+      { h2: "4. Look for files outside your folders" },
+      { p: "If you put a file in someone else’s shared folder and that folder was later deleted, or you lost access to it, the file can still be yours and still count, without appearing in My Drive. Type this in Drive’s search bar:" },
+      { p: "`is:unorganized owner:me`" },
+      { p: "It finds files you own that aren’t in any folder. Delete them, or move them into My Drive if you want to keep them." },
+      { h2: "5. Check Computers" },
+      { p: "If you’ve ever used Google Drive for desktop, or the older Backup and Sync, to back up a computer, those folders sit under **Computers** in the sidebar, not in My Drive. A laptop you replaced years ago may still have its whole Documents folder there. Make sure you have what you need from it before you delete it." },
+      { h2: "6. Delete hidden app data" },
+      { p: "Apps connected to your Drive can keep data there that never appears in a file list. In Drive, open **Settings → Manage apps**. An app that has hidden data shows how much, and its **Options** menu lets you delete it. Check what the app uses it for first: it may be your settings or a backup." },
+      { h2: "7. Remember phone and WhatsApp backups" },
+      { p: "Android device backups and WhatsApp chat backups count against your storage but aren’t ordinary files in My Drive. Look for them on the Google One storage page. If a backup belongs to a phone you still use, make it smaller (for WhatsApp, turn off **Include videos**) instead of deleting it." },
+      { h2: "8. Old versions of large files" },
+      { p: "When you upload a new version of a file such as a PDF, a video or a zip, Drive keeps the earlier ones for a while, and any version you’ve marked **Keep forever** stays and counts. Right-click a large file you’ve replaced often, open its version history, and delete the versions you don’t need." },
+      { note: "Just cleared something? Google’s figure can take a day or more to catch up. Wait before deleting anything else. [More reasons the number doesn’t move](/blog/google-storage-still-full-after-deleting)." },
+      { h2: "What if there are files, but you need them all?" },
+      { p: "That’s the other way to have nothing to delete. You can pay for a bigger Google One plan, or use space you already have: a second personal Google account comes with its own 15 GB. Transferring ownership of a file to that account takes it off your storage once the other account accepts, and you can still open it." },
+      { p: "Drive makes you do that file by file. [Offload](app) does it in bulk between accounts you own: it shows the size of every folder, lists your largest files, and accepts the transfers on the other side. It’s free. It moves files; it doesn’t add storage, and it can’t clear another app’s hidden data or your phone backups for you." },
+      { h2: "Quick answers" },
+      { ul: [
+        "**Why does Google Drive say it’s full when it’s empty?** Most often because Gmail or Google Photos is using the shared 15 GB. Otherwise it’s the trash, a computer backup, hidden app data, or files that aren’t in any of your folders.",
+        "**Do files in Shared with me use my storage?** No. They count against whoever owns them, so removing them frees nothing.",
+        "**Can I see hidden files in Google Drive?** Not the files themselves, only how much hidden data an app has, under **Settings → Manage apps**.",
+        "**It cleared, then filled up again. Why?** Something is uploading on its own. [What keeps refilling Google storage](/blog/google-storage-keeps-filling-up).",
+      ] },
+    ],
+  },
+  {
     slug: "google-storage-keeps-filling-up",
     title: "Google storage keeps filling up after deleting? What refills it, and how to stop it",
     description:
@@ -832,14 +878,16 @@ export const POSTS: Post[] = [
   },
   {
     slug: "google-takeout-too-slow-failed-alternative",
-    title: "Google Takeout too slow, stuck or failing? Move your Drive without it",
+    title: "Why is Google Takeout so slow? Fixes for stuck and failed downloads, and how to skip it",
     description:
-      "Takeout exports that take days, downloads that fail at 90%, zips split into pieces. If you only used Takeout to get files into your other Google account, you can skip it. Here’s why it struggles and the quicker route.",
+      "Why Google Takeout exports take days and downloads crawl or fail, what speeds them up, and how to move Drive files to your other Google account without downloading anything.",
     topic: "Drive",
     date: "2026-11-16",
-    keywords: ["Google Takeout too slow", "Google Takeout stuck", "Google Takeout failed", "Google Takeout download failed", "Google Takeout alternative", "Google Takeout not working", "move Google Drive without downloading"],
+    updated: "2026-12-23",
+    keywords: ["why is Google Takeout download so slow", "Google Takeout too slow", "Google Takeout stuck", "Google Takeout failed", "Google Takeout download failed", "Google Takeout alternative", "Google Takeout not working", "move Google Drive without downloading"],
     body: [
       { p: "Google Takeout is fine for a few gigabytes. For a full Drive, it’s where a lot of people give up: the export sits on “in progress” for a day, the download stops halfway, or you end up with seven zip files and a laptop that’s out of space. If your goal was moving files into another Google account, there’s a way that skips all of it." },
+      { note: "**Why is a Google Takeout download so slow?** There are two waits: Google first builds the archives, which can take hours or days, and then you download every one of them in full over your own connection. Exporting less, using a wired connection and keeping the computer awake all help." },
       { h2: "Why Takeout struggles with big Drives" },
       { ul: [
         "**It builds archives first.** Google has to gather and compress everything before you can download any of it. Large exports can take hours or days.",
@@ -1982,6 +2030,7 @@ export const POSTS: Post[] = [
         "Old copies of the same large file in different folders.",
       ] },
       { p: "Google Docs, Sheets and Slides rarely matter: even long documents are small." },
+      { p: "List nearly empty, but Drive still full? Check [the places Drive’s file list doesn’t show](/blog/google-drive-full-but-no-files)." },
       { h2: "In Offload" },
       { p: "[Offload](app)’s **Large files** tab lists everything you own over 50, 100, 250 or 500 MB, biggest first, with the total size of whatever you’ve ticked. The **Folders** tab shows the size of every folder too, which Drive itself doesn’t do, so you can spot the one folder that’s eating 20 GB." },
       { p: "From either tab you can send the files straight to your other Google account in bulk." },
@@ -2291,7 +2340,7 @@ export const POSTS: Post[] = [
       "Deleted files from Google Drive, Gmail or Google Photos and your storage is still full? The trash, unaccepted transfers, hidden app data, backups and more, with the fix for each.",
     topic: "Storage",
     date: "2026-10-23",
-    updated: "2026-12-22",
+    updated: "2026-12-23",
     keywords: ["Google storage still full after deleting", "Google storage full even after deleting", "Google Drive storage not updating", "Google storage not going down", "hidden files Google Drive storage"],
     body: [
       { p: "You’ve deleted gigabytes and Google still says you’re out of space. It’s almost always one of these." },
@@ -2309,6 +2358,7 @@ export const POSTS: Post[] = [
       { p: "Spam counts until it’s deleted, and Android device backups and WhatsApp backups count too. Check Google One’s storage page for backups you no longer need." },
       { h2: "7. The space is in a different service" },
       { p: "Drive, Gmail and Photos share one allowance. Cleaning Drive won’t help much if Photos holds 12 GB. Check the breakdown on one.google.com/storage, then see [the full storage guide](/blog/google-storage-full)." },
+      { p: "Nothing left in My Drive to delete? The space is probably somewhere the file list doesn’t show. [Google Drive full but no files](/blog/google-drive-full-but-no-files)." },
       { p: "Space came back, then filled up again a few weeks later? That’s usually a backup or sync adding to it on its own. [What keeps refilling Google storage](/blog/google-storage-keeps-filling-up)." },
       { p: "Deleted photos and still full? Google Photos has a few reasons of its own, such as “Free up space” only clearing your phone. [Deleted Google Photos but storage still full](/blog/deleted-google-photos-storage-still-full)." },
     ],
